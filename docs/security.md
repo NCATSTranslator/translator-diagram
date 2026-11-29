@@ -312,8 +312,8 @@ repository topics belong to other teams. Treat every field as hostile markup.
 
 ## Checklist for a change
 
-Run through this when a pull request adds a field, a source, a fetch or a
-rendering path:
+Run through this when a pull request adds a field, a source, a fetch, a
+rendering path or a workflow step:
 
 - [ ] **A new payload field.** Does it help someone load Translator
   (section 1) or reach a component (section 2), and is it written by someone

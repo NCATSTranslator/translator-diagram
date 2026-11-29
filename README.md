@@ -565,20 +565,24 @@ translator-diagram/
 │   └── AGENTS.md           # Agent notes for this directory
 ├── config/
 │   └── privacy.yaml        # What a published build leaves out
-├── docs/                   # The design, the metadata case and its research
+├── docs/                   # The design, the metadata case and its research,
+│                           # and security.md: what the page may publish
 ├── tests/                  # One test file per module
 ├── tools/                  # replay_sync.py: sync() offline, from a recorded cache;
 │                           # make_favicon.py: renders web/favicon.ico
 ├── .github/workflows/      # ci.yml (tests and lints), pages.yml (build + deploy)
+├── .github/dependabot.yml  # Weekly updates to the action pins and uv.lock
 ├── pyproject.toml          # uv/hatchling project metadata and dependencies
 ├── uv.lock                 # Pinned dependency versions
 ├── env.default             # Template for .env: the sheet ID, a GitHub token
 ├── FUTURE.md               # Ideas with their costs worked out
 ├── CONTRIBUTING.md         # How to work here: checks, conventions
+├── SECURITY.md             # How to report a vulnerability
 ├── AGENTS.md               # What only an agent needs, and where the rest is
 └── data/                   # Gitignored — every input and output goes here
     ├── sync/               # Cached upstream responses + manifest.json
     ├── dashboard/          # index.html and overview.json
+    ├── dashboard-private/  # The same, from --include-private: not to publish
     ├── components.csv      # Downloaded from the Google Sheet
     └── diagram.png         # Rendered diagram (plus .dot, .json, .svg, .pdf)
 ```

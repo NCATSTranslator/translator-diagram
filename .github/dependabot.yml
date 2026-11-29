@@ -4,8 +4,8 @@
 # it, as a pull request someone reviews.
 #
 # uv.lock gets the same treatment. CI installs it with --locked, so nothing
-# moves until someone merges one of these, and the Pages build runs those
-# packages with GITHUB_TOKEN in its environment.
+# moves until someone merges one of these, and the Pages workflow's sync step
+# runs those packages with GITHUB_TOKEN in its environment.
 version: 2
 updates:
   - package-ecosystem: github-actions
