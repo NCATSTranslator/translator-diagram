@@ -346,3 +346,28 @@ class TestWatch:
         assert len(builds) == 2
         assert "--watch" not in builds[0]
         assert "--include-private" in builds[0]
+
+    def test_with_no_output_dir_it_builds_into_the_default(self, monkeypatch,
+                                                           workspace):
+        """The default depends on --include-private, so it is settled before
+        the watch starts: the watch needs it to skip its own output, and each
+        rebuild is passed it rather than choosing again."""
+        monkeypatch.chdir(workspace)
+
+        def stop(_seconds):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(dashboard_cli.time, "sleep", stop)
+        builds = []
+        monkeypatch.setattr(dashboard_cli.subprocess, "run",
+                            lambda command, **_: builds.append(command))
+        for args, expected in (([], "data/dashboard"),
+                               (["--include-private"], "data/dashboard-private")):
+            builds.clear()
+            result = CliRunner().invoke(build_main, [
+                "--components", "catalog/components", "--sync-dir", "sync",
+                "--watch", *args,
+            ])
+            assert result.exit_code == 0, result.output
+            command = builds[0]
+            assert command[command.index("--output-dir") + 1] == expected, args

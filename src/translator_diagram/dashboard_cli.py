@@ -128,6 +128,9 @@ def build_main(components_dir, sync_dir, output_dir, include_private, watch):
     rather than publishing it, and the workflow that publishes passes no flag
     at all, so it cannot regress into a full build by being edited.
     """
+    # Before --watch, which needs the directory to skip its own output.
+    if output_dir is None:
+        output_dir = PRIVATE_OUTPUT_DIR if include_private else DEFAULT_OUTPUT_DIR
     if watch:
         _watch(components_dir, sync_dir, output_dir, include_private)
         return
@@ -139,8 +142,6 @@ def build_main(components_dir, sync_dir, output_dir, include_private, watch):
         )
     synced = SyncedData(sync_dir)
     policy = None if include_private else load_policy()
-    if output_dir is None:
-        output_dir = PRIVATE_OUTPUT_DIR if include_private else DEFAULT_OUTPUT_DIR
     payload = build_payload(components, synced, policy)
     if policy is not None:
         # Read back what is about to be written, rather than trusting that the
