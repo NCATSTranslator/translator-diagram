@@ -288,6 +288,9 @@ class TestApply:
             "summary": "Summary-zz03",
             "description": "Description-zz04",
             "component_type": "KP",
+            # An enum, like component_type, so it cannot carry a marker. No
+            # row field reads it yet; one that does needs a marked check.
+            "kind": "service",
             "third_party": {"software": "Software-zz05", "url": "https://zz06.example/"},
             "refactor_status": "Status-zz07",
             "layer": "Layer-zz08",
