@@ -131,6 +131,12 @@ triggers or retries should state what it adds per run.
   `tests/test_payload_details.py` scans every cached chart's real output to
   confirm the public Helm block never carries an image, and checks that the
   scan can fail.
+- **The component file shown on the page is redacted too.** The Component
+  view shows each component's file as written (`recorded`), which holds many
+  of the row's facts under the file's own keys. Whatever the policy withholds
+  from the row is withheld there as well, and the view says "withheld" in its
+  place. `tests/test_privacy.py` fills every key the schema allows and fails
+  if a withheld row field leaves its value behind in the file.
 - **Placeholder ingress hosts are dropped** (`fillthisin`, `ingress_HOST`)
   rather than published as if they were hostnames.
 - **Redaction is the default.** `build-dashboard` withholds unless given
@@ -279,9 +285,10 @@ repository topics belong to other teams. Treat every field as hostile markup.
 ### Do not introduce
 
 - **A new `innerHTML` interpolation that skips `esc`**, or an `href` or `src`
-  that skips `TD.fmt.href`. Around twenty `innerHTML` assignments depend on
-  this discipline. `tests/web/` covers the pure helpers, but the code that
-  builds the drawer, table and map has no test harness
+  that skips `TD.fmt.href`. Nearly twenty `innerHTML` assignments depend on
+  this discipline. `tests/web/` renders the table and the Component view as
+  strings, without a document, and covers the helpers and the map's layout,
+  but nothing yet drives the DOM itself
   ([#22](https://github.com/NCATSTranslator/translator-diagram/issues/22)).
 - **External scripts, stylesheets, fonts or images** loaded at view time.
 - **A deploy from anywhere but `main`.** The deploy job's `if:` names `main`
