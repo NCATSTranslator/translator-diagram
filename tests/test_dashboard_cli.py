@@ -183,6 +183,47 @@ class TestAFullBuildHasItsOwnDirectory:
             ], args
 
 
+class TestAFullBuildLeftInThePublicDirectoryIsNamed:
+    """Before full builds had their own directory, --include-private wrote
+    over data/dashboard/, with no banner. A build elsewhere leaves that page
+    in place, so it says what is there."""
+
+    def _build_beside(self, workspace, payload, *args):
+        with CliRunner().isolated_filesystem(temp_dir=workspace) as cwd:
+            public = Path(cwd) / "data" / "dashboard"
+            public.mkdir(parents=True)
+            (public / "overview.json").write_text(json.dumps(payload))
+            result = CliRunner().invoke(build_main, [
+                "--components", str(workspace / "catalog" / "components"),
+                "--sync-dir", str(workspace / "sync"),
+                *args,
+            ])
+            assert result.exit_code == 0, result.output
+            return result.output
+
+    def test_an_unlabelled_full_build_is_named(self, workspace):
+        output = self._build_beside(workspace, {"rows": []}, "--include-private")
+        assert "data/dashboard holds a full build, from before" in output
+
+    def test_a_labelled_full_build_is_named(self, workspace):
+        output = self._build_beside(workspace, {"full_build": True},
+                                    "--include-private")
+        assert "data/dashboard holds a full build." in output
+
+    @pytest.mark.parametrize("payload", [
+        {"full_build": False},
+        {"redacted": {"components": 2}},  # a plain build from before the key
+    ])
+    def test_a_publishable_build_is_not(self, workspace, payload):
+        output = self._build_beside(workspace, payload, "--include-private")
+        assert "holds a full build" not in output
+
+    def test_a_build_into_the_public_directory_does_not_check_it(self, workspace):
+        """It has just replaced whatever was there."""
+        output = self._build_beside(workspace, {"rows": []})
+        assert "holds a full build" not in output
+
+
 class TestAMissingPolicyStopsTheBuild:
     def test_no_policy_and_no_flag_is_an_error(self, workspace):
         """Not an empty policy. "Cannot find the file" must never be the path
