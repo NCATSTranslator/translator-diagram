@@ -13,8 +13,11 @@ there" are different answers, and an empty cell gives neither.
 
 from typing import Any
 
+from .charts import CHART_META_FILES
 from .components import ComponentFile, Deployment, endpoint_url_in
 from .deployments import deployments_from_smartapi
+from .files import PROBE_KINDS, endpoint_key
+from .payload_details import mapping, number, strings
 from .synced_data import SyncedData
 
 # Ordered best to worst, and the order `build_cell` actually asks in: two live
@@ -36,31 +39,42 @@ SOURCE_LABELS = {
 # never asked" from "we asked and there is nothing there". An empty cell says
 # neither, which is what these replace.
 #
-# Every label is lowercase and short enough to sit in a version column. Two
-# carry a placeholder — the environment and an HTTP code — and are formatted at
-# the point of use; the rest are used as they are. A cell that *has* a version
-# has no reason at all: `reason` is null there, never "ok".
+# Every label is lowercase, in a reader's words rather than the pipeline's,
+# and short enough to sit in a version column. Two carry a placeholder — the
+# environment and an HTTP code — and are formatted by `_reason`; the rest are
+# used as they are. A cell that *has* a version has no reason at all: `reason`
+# is null there, never "ok". The cell also carries the key, as `reason_key`,
+# so the page can style a kind of absence without matching its English.
+#
+# None of the "deployed, no version" labels says "running": the cell's
+# `reachable` says that, and the page draws it as the dot and the tint.
 CELL_REASONS = {
     # Not deployed here, for five different reasons.
-    "not-registered": "not in registry for {env}",
+    "not-registered": "SmartAPI lists no {env} server",
     "no-such-host": "no such host",
-    "another-service": "host answers as another service",
-    "unverified-host": "host answers, unverified",
-    "not-confirmed": "probed, not confirmed",
-    "no-host": "no host recorded",
+    "another-service": "the address serves another component",
+    "unverified-host": "a host answers, unconfirmed",
+    "not-confirmed": "guessed address, unconfirmed",
+    "no-host": "no address on file",
     "not-hosted": "not a hosted service",
     # Deployed, and still no version to show.
-    "unreachable": "unreachable",
-    "html-document": "up · serves HTML, no API document",
-    "no-version-in-document": "up · document has no version",
-    "http-error": "HTTP {code}",
-    "no-endpoint": "up · no version endpoint",
-    "no-document": "up · no API document",
+    "unreachable": "not answering",
+    "html-document": "serves a web page, not an API document",
+    "no-version-in-document": "API document has no version",
+    "http-error": "API document answered HTTP {code}",
+    "no-endpoint": "no version endpoint to read",
+    "no-document": "no API document found",
     # And the one that is a gap in our own data rather than in the platform's:
     # this build's sync recorded no request for this deployment at all, which
     # is what a cache written before root probes existed looks like.
-    "not-probed": "not probed",
+    "not-probed": "not checked this run",
 }
+
+
+def _reason(key: str, **fmt: Any) -> dict[str, Any]:
+    """The two keys a cell with no version carries: the words, and the key
+    they were formatted from."""
+    return {"reason": CELL_REASONS[key].format(**fmt), "reason_key": key}
 
 
 # A status the host itself answered with, however unhappily, still means
@@ -77,13 +91,19 @@ DOCUMENT_ERROR_STATUSES = frozenset({403}) | frozenset(range(500, 600))
 
 # `*_version` keys in a /status body that name something other than the
 # software's own version. Babel and Biolink are *data* releases and TRAPI is a
-# spec, and a body is free to report any of them before it reports its own
-# version — at which point the first `*_version` key would become the
-# component's version, badged `status`, tinted for drift against its
-# neighbours, and matched against the repository's releases.
-NOT_SOFTWARE_VERSIONS = frozenset(
-    {"babel_version", "biolink_version", "biolink_model_version", "trapi_version"}
-)
+# spec, and a body with no plain `version` is free to report any of them
+# before it reports its own — at which point the first `*_version` key would
+# become the component's version, badged `status`, tinted for drift against
+# its neighbours, and matched against the repository's releases.
+NOT_SOFTWARE_VERSIONS = frozenset({
+    "babel_version",
+    "biolink_version",
+    "biolink_model_version",
+    # NodeNorm ES and NameRes ES report the Biolink Model Toolkit they load,
+    # a library pinned to a model release, not the service's own version.
+    "biolink_model_toolkit_version",
+    "trapi_version",
+})
 
 
 # --- What one fetched document says ----------------------------------------
@@ -100,7 +120,6 @@ def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
         "trapi": trapi.get("version"),
         "biolink": translator.get("biolink-version"),
         "component_type": translator.get("component"),
-        "title": info.get("title"),
     }
 
 
@@ -125,9 +144,7 @@ def _live_openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
     paths = (document or {}).get("paths")
     asyncquery = trapi.get("asyncquery")
     return {
-        "operations": [
-            name for name in (trapi.get("operations") or []) if isinstance(name, str)
-        ],
+        "operations": strings(trapi.get("operations")),
         "asyncquery": asyncquery if isinstance(asyncquery, bool) else None,
         "paths_count": len(paths) if isinstance(paths, dict) else None,
         "title": info.get("title") if isinstance(info.get("title"), str) else None,
@@ -141,8 +158,7 @@ def _blocks(document: dict[str, Any] | None, key: str) -> dict[str, Any]:
     how a hand-edited document spells "not set", and chaining `.get` through
     one is the usual way a reader raises instead of losing a field.
     """
-    value = (document or {}).get(key) if isinstance(document, dict) else None
-    return value if isinstance(value, dict) else {}
+    return mapping(mapping(document).get(key))
 
 
 def _recent_queries(value: Any) -> dict[str, Any] | None:
@@ -163,8 +179,8 @@ def _recent_queries(value: Any) -> dict[str, Any] | None:
     """
     if not isinstance(value, dict):
         return None
-    count = value.get("count")
-    if not isinstance(count, (int, float)) or isinstance(count, bool):
+    count = number(value.get("count"))
+    if count is None:
         return None
     return {
         "count": count,
@@ -174,9 +190,8 @@ def _recent_queries(value: Any) -> dict[str, Any] | None:
 
 
 def _tenth(value: Any) -> float | None:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return None
-    return round(float(value), 1)
+    quantity = number(value)
+    return None if quantity is None else round(float(quantity), 1)
 
 
 def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
@@ -184,23 +199,31 @@ def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
 
     There is no Translator-wide /status schema — NameRes's shape is its own,
     and its OpenAPI declares the response `additionalProperties: true`. So this
-    looks for conventions rather than parsing a schema: any `*_version` key
-    that is not one of the known data or spec releases, plus the Babel and
-    Biolink fields that carry the *data* release, which is a genuinely
-    separate axis from the software version and which nothing else exposes at
-    runtime.
+    looks for conventions rather than parsing a schema: a plain `version`, else
+    any `*_version` key that is not one of the known data or spec releases,
+    plus the Babel and Biolink fields that carry the *data* release, which is
+    a genuinely separate axis from the software version and which nothing else
+    exposes at runtime.
 
-    Key order is the tie-break when a body reports several, which is why the
-    exclusions matter: a document that lists its Biolink version before its
-    own would otherwise have that reported as the software it is running.
+    A plain `version` comes first because it is the most literal spelling,
+    and NodeNorm's bodies use it. Among the `*_version` keys, order is the
+    tie-break when a body reports several, which is why the exclusions
+    matter: a document that lists its Biolink version before its own would
+    otherwise have that reported as the software it is running. Either way an
+    empty string is no answer, so the next candidate gets its turn.
+
+    ponytail: a plain `version` is taken on trust, because its name says
+    nothing about *what* it versions. Every body surveyed so far that has one
+    means the software (docs/metadata-sources.md, *Status endpoints*), and
+    recording `status` in a component file is what vouches for that
+    (catalog/README.md). The first body whose bare `version` is a spec or data
+    release needs a per-component override naming the key to read.
     """
     if not document:
         return {}
-    versions = {
-        key: value
-        for key, value in document.items()
-        if key.endswith("_version") and isinstance(value, str)
-    }
+    candidates = [("version", document.get("version"))] + [
+        (key, value) for key, value in document.items() if key.endswith("_version")
+    ]
     biolink = document.get("biolink_model")
     release = []
     if babel := document.get("babel_version"):
@@ -210,10 +233,15 @@ def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
     message = document.get("message")
     return {
         "version": next(
-            (v for k, v in versions.items() if k not in NOT_SOFTWARE_VERSIONS), None
+            (
+                value
+                for key, value in candidates
+                if isinstance(value, str) and value.strip()
+                and key not in NOT_SOFTWARE_VERSIONS
+            ),
+            None,
         ),
         "data_release": " · ".join(release) or None,
-        "reported": document.get("status"),
         # A sentence the service wrote about itself — "Reporting results from
         # primary core." Strings only: a structured `message` is a shape the
         # page has not seen, and rendering a mapping at a reader is worse than
@@ -223,7 +251,7 @@ def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _helm_facts(synced: SyncedData, charts: str | list[str] | None) -> dict[str, Any]:
+def _helm_facts(synced: SyncedData, charts: list[str]) -> dict[str, Any]:
     """The version chain's view of a component's charts: one number and a list.
 
     Takes every chart the component records, because a component can be
@@ -236,23 +264,18 @@ def _helm_facts(synced: SyncedData, charts: str | list[str] | None) -> dict[str,
     and the upgrade is a per-chart version in the detail block, which the
     `helm_charts` row field already carries, rather than a longer string here.
     """
-    names = [charts] if isinstance(charts, str) else list(charts or [])
-    if not names:
+    if not charts:
         return {}
     tags: list[str] = []
-    for chart in names:
-        images = synced.helm(chart, "ncats-images-meta.yaml") or {}
+    for chart in charts:
+        images = synced.helm(chart, CHART_META_FILES["images"]) or {}
         tags.extend(
             f"{spec['image'].split('/')[-1]}:{spec['version']}"
             for spec in images.values()
             if isinstance(spec, dict) and spec.get("image") and spec.get("version")
         )
-    first = synced.helm(names[0], "Chart.yaml") or {}
-    return {
-        "version": first.get("appVersion"),
-        "chart_version": first.get("version"),
-        "images": tags,
-    }
+    first = synced.helm(charts[0], CHART_META_FILES["chart"]) or {}
+    return {"version": first.get("appVersion"), "images": tags}
 
 
 # --- Why a cell has no version ---------------------------------------------
@@ -270,7 +293,7 @@ def _undeployed_reason(
     env: str,
     smartapi_record: dict[str, Any],
     synced: SyncedData,
-) -> str:
+) -> dict[str, Any]:
     """Why this component has no deployment in this environment.
 
     Ordered by how much each answer knows, most to least. A component that
@@ -278,17 +301,17 @@ def _undeployed_reason(
     first; a candidate host we contacted and were turned away from is the next
     strongest, because something was actually asked; a registration that lists
     other environments and not this one is a fact about a document somebody
-    filed; and "no host recorded" is what is left, which is a gap in this
+    filed; and "no address on file" is what is left, which is a gap in this
     repository rather than a finding about the platform.
     """
     if (component.hosted_at or "") == "Local":
-        return CELL_REASONS["not-hosted"]
+        return _reason("not-hosted")
     verdict = synced.rejected.get(component.id, {}).get(env)
     if verdict is not None:
-        return _rejection_reason(verdict)
+        return _reason(_rejection_reason(verdict))
     if deployments_from_smartapi(smartapi_record):
-        return CELL_REASONS["not-registered"].format(env=env)
-    return CELL_REASONS["no-host"]
+        return _reason("not-registered", env=env)
+    return _reason("no-host")
 
 
 def _rejection_reason(verdict: dict[str, Any]) -> str:
@@ -312,13 +335,10 @@ def _rejection_reason(verdict: dict[str, Any]) -> str:
     Anything else was asked and did not settle it.
     """
     if verdict.get("error"):
-        return CELL_REASONS["no-such-host"]
+        return "no-such-host"
     if verdict.get("status") == 200:
-        return CELL_REASONS[
-            "another-service" if verdict.get("checked") == "document"
-            else "unverified-host"
-        ]
-    return CELL_REASONS["not-confirmed"]
+        return "another-service" if verdict.get("checked") == "document" else "unverified-host"
+    return "not-confirmed"
 
 
 def _missing_version_reason(
@@ -328,33 +348,40 @@ def _missing_version_reason(
     status_answered: bool,
     http_status: int | None,
     openapi_url: str | None,
-) -> str:
+) -> dict[str, Any]:
     """Why a deployment we can see is showing no version.
 
     Reads off `reachable` rather than recomputing the same three states beside
-    it: a cell that says "up · no API document" next to a red dot is the
+    it: a cell that says "no API document found" next to a red dot is the
     contradiction this page exists not to print, and the only way to be sure
     of that is for one of them to be derived from the other.
 
     Then the documents, in the order they would have supplied a version: a 200
-    that was not JSON at all, a document with no version in it, a status body
-    with no version in it. Only after those does the absence of a document
-    become the answer, and the two kinds of absence are kept apart — an
-    endpoint that was never recorded, and one that was recorded and 404s.
+    that was not JSON at all, a document with no version in it, an API
+    document the host refused or failed on, a status body with no version in
+    it. The error comes before the status body because it is a fault worth
+    seeing, and NodeNorm ES and NameRes ES record a /status that never carries
+    a version: putting the status body first would hide a broken API document
+    behind a sentence that is true of every day it works. Only after those
+    does the absence of a document become the answer, and the two kinds of
+    absence are kept apart — an endpoint that was never recorded, and one that
+    was recorded and 404s.
     """
     if reachable is None:
-        return CELL_REASONS["not-probed"]
+        return _reason("not-probed")
     if reachable is False:
-        return CELL_REASONS["unreachable"]
+        return _reason("unreachable")
     if document == "not-json":
-        return CELL_REASONS["html-document"]
-    if document == "no-version" or status_answered:
-        return CELL_REASONS["no-version-in-document"]
+        return _reason("html-document")
+    if document == "no-version":
+        return _reason("no-version-in-document")
     if http_status in DOCUMENT_ERROR_STATUSES:
-        return CELL_REASONS["http-error"].format(code=http_status)
+        return _reason("http-error", code=http_status)
+    if status_answered:
+        return _reason("no-version-in-document")
     if openapi_url is None:
-        return CELL_REASONS["no-endpoint"]
-    return CELL_REASONS["no-document"]
+        return _reason("no-endpoint")
+    return _reason("no-document")
 
 
 def _probe_statuses(
@@ -369,8 +396,8 @@ def _probe_statuses(
     """
     return [
         fetch.get("status")
-        for kind in ("root", "openapi", "status")
-        if (fetch := synced.statuses.get(f"{kind}/{component_id}/{env}.json"))
+        for kind in PROBE_KINDS
+        if (fetch := synced.statuses.get(endpoint_key(kind, component_id, env)))
     ]
 
 
@@ -409,10 +436,7 @@ def build_cell(
 ) -> dict[str, Any]:
     """One component in one environment."""
     if deployment is None:
-        return {
-            "deployed": False,
-            "reason": _undeployed_reason(component, env, smartapi_record, synced),
-        }
+        return {"deployed": False, **_undeployed_reason(component, env, smartapi_record, synced)}
 
     # One read, then two readings of it: the fields the version chain compares
     # across sources, and the fields only a served document can answer for.
@@ -437,8 +461,9 @@ def build_cell(
     )
 
     openapi_url = endpoint_url_in(component, deployment, "openapi")
-    relative = f"openapi/{component.id}/{env}.json"
-    http_status = synced.http_status(relative) if openapi_url else None
+    http_status = (
+        synced.http_status("openapi", component.id, env) if openapi_url else None
+    )
     probe = synced.root_probe(component.id, env) or {}
     reachable = _reachable(_probe_statuses(synced, component.id, env))
     cell = {
@@ -491,11 +516,11 @@ def build_cell(
         # Only where there is nothing to show. A reason beside a version would
         # be a caption on a fact, and the two would drift apart the first time
         # a fallback source filled the cell in.
-        cell["reason"] = _missing_version_reason(
+        cell.update(_missing_version_reason(
             reachable=reachable,
             document=cell["document"],
             status_answered=status_document is not None,
             http_status=http_status,
             openapi_url=openapi_url,
-        )
+        ))
     return cell

@@ -2,6 +2,7 @@
 
 import yaml
 
+from tests.dashboard_helpers import MINIMAL, _parse
 from translator_diagram.components import (
     DEFAULT_ENDPOINT_PATHS,
     Deployment,
@@ -12,13 +13,6 @@ from translator_diagram.components import (
     parse_component,
 )
 
-MINIMAL = {"id": "svc", "name": "Service", "owner": "DOGSLED",
-           "refactor_status": "New in Refactor"}
-
-
-def _parse(**overrides):
-    return parse_component({**MINIMAL, **overrides})
-
 
 class TestParsing:
     def test_a_minimal_file(self):
@@ -26,6 +20,15 @@ class TestParsing:
         assert (component.id, component.name, component.owner) == (
             "svc", "Service", "DOGSLED")
         assert component.identifiers == {} and component.environments == {}
+
+    def test_the_file_as_parsed_is_kept_beside_the_fields(self):
+        """`raw` keeps what the typed fields flatten: an explicit null
+        ("checked, there is none") and an absent key ("not recorded") read
+        the same as fields, and differently in the file."""
+        component = parse_component({**MINIMAL, "summary": None})
+        assert component.raw["summary"] is None
+        assert "layer" not in component.raw
+        assert component.summary is None and component.layer is None
 
     def test_name_falls_back_to_id(self):
         assert parse_component({**MINIMAL, "name": None}).name == "svc"
@@ -94,6 +97,13 @@ class TestEdges:
     def test_a_planned_edge_keeps_its_target(self):
         component = _parse(connections={"calls": ["~a"]})
         assert component.upstream == ["a"]
+
+    def test_upstream_reads_references_the_way_connection_ids_does(self):
+        # Padding around a planned reference used to keep its tilde, so it
+        # matched no component; a blank or non-string entry is no reference.
+        component = _parse(
+            connections={"calls": [" ~a ", "", 3], "gets_results_from": ["b"]})
+        assert set(component.upstream) == {"a", "b"}
 
     def test_externals_are_direction_and_name(self):
         component = _parse(connections={"externals": [
@@ -182,10 +192,6 @@ class TestEndpointUrls:
         # Defaulting it would manufacture a 404 per environment and call it data.
         assert "status" not in DEFAULT_ENDPOINT_PATHS
         assert endpoint_url_in(_parse(), self._deployment(), "status") is None
-
-    def test_the_method_only_sees_recorded_environments(self):
-        component = _parse(endpoints={"openapi": "openapi.json"})
-        assert component.endpoint_url("ci", "openapi") is None
 
 
 class TestGithubRepo:

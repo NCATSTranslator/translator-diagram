@@ -13,6 +13,7 @@ name: NodeNorm ES
 owner: CoCoWG
 refactor_status: New in Refactor
 layer: Shared services
+kind: service
 hosted_at: ITRB
 
 identifiers:
@@ -35,6 +36,8 @@ repositories:
 
 endpoints:
   openapi: webapp/openapi.json
+  # Reports the Babel release loaded, which nothing else exposes at runtime.
+  status: status
 
 environments:
   ci:

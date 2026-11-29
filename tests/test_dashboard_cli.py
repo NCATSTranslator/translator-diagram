@@ -15,6 +15,9 @@ from click.testing import CliRunner
 
 from translator_diagram import dashboard_cli
 from translator_diagram.dashboard_cli import DEFAULT_COMPONENTS, build_main, sync_main
+from translator_diagram.files import manifest_path
+
+REPO = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -35,7 +38,7 @@ def workspace(tmp_path):
         )
     sync = tmp_path / "sync"
     sync.mkdir()
-    (sync / "manifest.json").write_text(
+    manifest_path(sync).write_text(
         json.dumps({"finished_at": "2026-09-01T00:00:00+00:00", "counts": {}})
     )
     # owner-colors.csv lives only in catalog/, so a workspace without one
@@ -51,6 +54,12 @@ def workspace(tmp_path):
         "unplaced:\n"
         "  description: Nothing is unplaced.\n"
         "  components: []\n"
+    )
+    # The schema the Component view lists every field from; the real one,
+    # since a build without it stops.
+    (catalog / "schema").mkdir()
+    (catalog / "schema" / "component.schema.json").write_text(
+        (REPO / "catalog" / "schema" / "component.schema.json").read_text()
     )
     config = tmp_path / "config"
     config.mkdir()
@@ -93,6 +102,14 @@ class TestTheFlagDefaultsToWithholding:
         assert [row["id"] for row in payload["rows"]] == ["keeper"]
         assert payload["redacted"]["components"] == 1
         assert "secret" not in json.dumps(payload)
+
+    def test_the_isolated_line_names_what_the_page_shows(self, workspace):
+        # Neither workspace component records an edge. The line is read off
+        # the published rows, so a withheld component is not listed there.
+        result, _ = _run(workspace)
+        assert "No recorded dependencies for: keeper\n" in result.output
+        result, _ = _run(workspace, "--include-private")
+        assert "No recorded dependencies for: keeper, secret\n" in result.output
 
     def test_include_private_builds_everything(self, workspace):
         result, payload = _run(workspace, "--include-private")
@@ -192,6 +209,16 @@ class TestAMissingStageFileStopsTheBuild:
         assert "No stage file" in result.output
 
 
+class TestAMissingSchemaStopsTheBuild:
+    def test_no_schema_is_an_error(self, workspace):
+        """The Component view's Recorded section lists every field the schema
+        allows; without it a file would show no gaps at all."""
+        (workspace / "catalog" / "schema" / "component.schema.json").unlink()
+        result, _ = _run(workspace)
+        assert result.exit_code != 0
+        assert "No component schema" in result.output
+
+
 class TestSyncReadsTheTokenFromDotEnv:
     """sync-components takes GITHUB_TOKEN from a .env, as generate-diagram
     takes GOOGLE_SHEET_ID. Without this, the GITHUB_TOKEN= line env.default
@@ -243,9 +270,79 @@ class TestSyncReadsTheTokenFromDotEnv:
         assert not token_seen("GITHUB_TOKEN=\n")
 
 
+def test_a_sync_from_a_subdirectory_refuses_rather_than_writing_there(
+    workspace, monkeypatch
+):
+    # The output directory is relative to the working directory, and only
+    # /data/ at the root is gitignored, so a sync that found the components by
+    # walking up would leave its cache where git can see it.
+    subdirectory = workspace / "catalog"
+    monkeypatch.chdir(subdirectory)
+    result = CliRunner().invoke(sync_main, [])
+    assert result.exit_code != 0
+    assert "No components directory" in result.output
+    assert not (subdirectory / "data").exists()
+
+
 def test_the_default_components_directory_is_the_catalogs():
     # Every other test here passes --components, so a default left pointing
     # at a directory that has moved would only surface when someone runs
     # sync-components or build-dashboard with no flags.
     root = Path(__file__).resolve().parent.parent
     assert list((root / DEFAULT_COMPONENTS).glob("*.yaml"))
+
+
+class TestWatch:
+    def test_a_snapshot_sees_an_edit_an_addition_and_a_deletion(self, tmp_path):
+        (tmp_path / "a.yaml").write_text("a")
+        (tmp_path / "__pycache__").mkdir()
+        (tmp_path / "__pycache__" / "x.pyc").write_text("x")
+        out = tmp_path.parent / "out"
+        before = dashboard_cli._snapshot([tmp_path, tmp_path / "missing"], out)
+        assert list(before) == [tmp_path.resolve() / "a.yaml"]
+
+        os.utime(tmp_path / "a.yaml", ns=(0, 0))
+        assert dashboard_cli._snapshot([tmp_path], out) != before
+        (tmp_path / "b.yaml").write_text("b")
+        added = dashboard_cli._snapshot([tmp_path], out)
+        (tmp_path / "b.yaml").unlink()
+        assert dashboard_cli._snapshot([tmp_path], out) != added
+
+    def test_a_snapshot_skips_an_output_directory_inside_a_root(self, tmp_path):
+        (tmp_path / "a.yaml").write_text("a")
+        (tmp_path / "preview").mkdir()
+        (tmp_path / "preview" / "index.html").write_text("built")
+        assert list(dashboard_cli._snapshot([tmp_path], tmp_path / "preview")) == [
+            tmp_path.resolve() / "a.yaml"
+        ]
+        # An output directory around a root hides nothing in it.
+        assert set(dashboard_cli._snapshot([tmp_path], tmp_path.parent)) == {
+            tmp_path.resolve() / "a.yaml",
+            tmp_path.resolve() / "preview" / "index.html",
+        }
+
+    def test_it_rebuilds_on_a_change_and_only_then(self, monkeypatch, workspace):
+        monkeypatch.chdir(workspace)
+        builds = []
+        monkeypatch.setattr(dashboard_cli.subprocess, "run",
+                            lambda command, **_: builds.append(command))
+        component = next((workspace / "catalog" / "components").glob("*.yaml"))
+        ticks = [
+            lambda: os.utime(component, ns=(0, 0)),  # a change: rebuild
+            lambda: None,                            # none: no rebuild
+        ]
+
+        def sleep(_seconds):
+            if not ticks:
+                raise KeyboardInterrupt
+            ticks.pop(0)()
+
+        monkeypatch.setattr(dashboard_cli.time, "sleep", sleep)
+        result = CliRunner().invoke(build_main, [
+            "--components", "catalog/components", "--sync-dir", "sync",
+            "--output-dir", "out", "--include-private", "--watch",
+        ])
+        assert result.exit_code == 0, result.output
+        assert len(builds) == 2
+        assert "--watch" not in builds[0]
+        assert "--include-private" in builds[0]

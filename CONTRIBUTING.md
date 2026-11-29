@@ -33,6 +33,7 @@ The commands, as you will run them while working:
 uv run sync-components                               # -> data/sync/
 uv run build-dashboard                               # -> data/dashboard/
 uv run build-dashboard --include-private             # -> data/dashboard-private/, no policy
+uv run build-dashboard --watch                       # stays running; see below
 
 uv run generate-diagram --input data/components.csv  # from a local CSV
 uv run generate-diagram --google-sheet               # the real sheet
@@ -40,8 +41,13 @@ uv run generate-diagram --google-sheet               # the real sheet
 
 `sync-components` and `build-dashboard` are split because fetching is slow and
 rate-limited while rendering is iterated on: one sync serves a hundred
-rebuilds. `--google-sheet` reaches the real sheet, so prefer a local CSV when
-testing. The README has every flag.
+rebuilds. Every other command here writes its output and exits;
+`build-dashboard --watch` builds once and then keeps running, rebuilding
+`data/dashboard/` each time a component file, the sync cache, `catalog/`,
+`config/` or the code changes, until you stop it with Ctrl-C. Run it in a
+terminal of its own, beside `python3 -m http.server`, and reload the tab to see
+each rebuild. `--google-sheet` reaches the real sheet, so prefer a local CSV
+when testing. The README has every flag.
 
 ## Before a first change
 
@@ -68,11 +74,12 @@ matters inside one directory.
   self-containment assertion while shipping a badge on 27 of 45 cells that
   drowned the table, a tile that counted 74 things where there were 41, and two
   environment columns unreachable at narrow widths. Render it and look, in
-  **both views** (Overview and Map) and in light and dark. The recipe — which
-  browser, frozen animations, forcing the theme, and which widths to measure
-  rather than eyeball — is in
-  [src/translator_diagram/web/AGENTS.md](src/translator_diagram/web/AGENTS.md),
-  along with how to test the JS without a harness.
+  **every view** (Overview, Map and Component) and in light and dark.
+  `uv run --group shots python tools/shoot.py` does the rendering — every
+  view, both themes, three widths, and `--measure` for the overflow no
+  screenshot shows; the recipe behind it, and how to test the JS without a
+  harness, are in
+  [src/translator_diagram/web/AGENTS.md](src/translator_diagram/web/AGENTS.md).
 - **When a change should not alter the output, prove it.** Generate from a
   sample CSV before and after and compare: the `.dot`, `.json`, `.svg` and
   `.png` are all byte-identical for a change that only moves code. (A `.pdf`

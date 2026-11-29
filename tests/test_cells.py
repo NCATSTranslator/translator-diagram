@@ -5,7 +5,7 @@ fact extractors directly, and the resolved cell that comes out of `build_rows`.
 `_Probes` builds the recorded-probe shapes `sync` actually writes.
 """
 
-import json
+import pytest
 
 from tests.dashboard_helpers import _cell, _comp, _Probes
 from translator_diagram.cells import (
@@ -17,7 +17,6 @@ from translator_diagram.cells import (
 from translator_diagram.components import Deployment
 from translator_diagram.dashboard import build_payload
 from translator_diagram.rows import build_rows
-from translator_diagram.synced_data import SyncedData
 
 
 class TestVersionSourceChain:
@@ -28,30 +27,25 @@ class TestVersionSourceChain:
     def test_it_falls_back_to_the_stored_smartapi_spec(self, tmp_path, component):
         # ars and ploverdb 404 at every environment; their versions are only in
         # the registry's stored copy.
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text(json.dumps({"hits": [{
+        synced = _Probes(tmp_path).registry([{
             "_id": "abc", "info": {"version": "7.7.7"},
             "servers": [{"url": "https://svc.ci/", "x-maturity": "staging"}],
-        }]}))
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        }]).build()
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("7.7.7", "smartapi")
 
     def test_status_beats_the_registry_but_not_the_live_spec(self, tmp_path):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        path = tmp_path / "status" / "svc" / "ci.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({
+        synced = _Probes(tmp_path).body("status", "ci", {
             "status": "ok", "nameres_version": "v1.5.2",
             "babel_version": "2025sep1",
             "biolink_model": {"tag": "master"},
-        }))
+        }).build()
         component = _comp(
             "svc",
             endpoints={"status": "status"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("v1.5.2", "status")
         # babel_version is a *data* release, not the software version.
         assert cell["data_release"] == "babel 2025sep1 · biolink master"
@@ -61,79 +55,130 @@ class TestVersionSourceChain:
         # Taking the first *_version key would badge "4.2.5" as the software
         # this component is running, tint its neighbours for drifting from it,
         # and look for release notes under that tag.
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        path = tmp_path / "status" / "svc" / "ci.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({
+        synced = _Probes(tmp_path).body("status", "ci", {
             "biolink_version": "4.2.5",
             "trapi_version": "1.6.0",
             "plover_version": "2.3.1",
-        }))
+        }).build()
         component = _comp(
             "svc",
             endpoints={"status": "status"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("2.3.1", "status")
 
     def test_a_body_with_only_data_releases_reports_no_version(self, tmp_path):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        path = tmp_path / "status" / "svc" / "ci.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"babel_version": "2025sep1"}))
+        synced = _Probes(tmp_path).body("status", "ci", {"babel_version": "2025sep1"}).build()
         component = _comp(
             "svc",
             endpoints={"status": "status"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert cell["version"] is None
         assert cell["data_release"] == "babel 2025sep1"
+
+    def test_a_plain_version_key_is_the_software_version(self, tmp_path):
+        # NodeNorm ES's body, as served: `version` spelled plainly, and the
+        # Biolink Model Toolkit it loads reported under a `*_version` key.
+        # Without the plain key the toolkit would be badged as the software.
+        synced = _Probes(tmp_path).body("status", "ci", {
+            "status": "running",
+            "version": "1.0.0",
+            "babel_version": "2025sep1",
+            "biolink_model_toolkit_version": "v4.4.3",
+        }).build()
+        component = _comp(
+            "svc",
+            endpoints={"status": "status"},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        )
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
+        assert (cell["version"], cell["version_source"]) == ("1.0.0", "status")
+        assert cell["data_release"] == "babel 2025sep1"
+
+    def test_the_toolkit_version_is_not_the_software_version(self, tmp_path):
+        # NameRes ES's body has no `version` at all, and a Babel of null.
+        synced = _Probes(tmp_path).body("status", "ci", {
+            "status": "ok",
+            "babel_version": None,
+            "biolink_model_toolkit_version": "v4.2.6-rc5",
+        }).build()
+        component = _comp(
+            "svc",
+            endpoints={"status": "status"},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        )
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
+        assert cell["version"] is None
+        assert cell["data_release"] is None
+
+    def test_a_plain_version_wins_over_an_earlier_version_key(self, tmp_path):
+        # Order decides among the `*_version` keys, never against the plain one.
+        synced = _Probes(tmp_path).body("status", "ci", {
+            "nameres_version": "2.0.0",
+            "version": "1.0.0",
+        }).build()
+        component = _comp(
+            "svc",
+            endpoints={"status": "status"},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        )
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
+        assert (cell["version"], cell["version_source"]) == ("1.0.0", "status")
+
+    @pytest.mark.parametrize("plain", ["", "  ", None, 3])
+    def test_a_plain_version_that_says_nothing_gives_way(self, tmp_path, plain):
+        # An empty string is a string, and taking it would drop the
+        # `nameres_version` beside it, then fall through to SmartAPI or Helm.
+        synced = _Probes(tmp_path).body("status", "ci", {
+            "version": plain,
+            "nameres_version": "1.4.0",
+        }).build()
+        component = _comp(
+            "svc",
+            endpoints={"status": "status"},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        )
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
+        assert (cell["version"], cell["version_source"]) == ("1.4.0", "status")
 
     def test_the_helm_chart_is_the_last_resort(self, tmp_path):
         # Tier four, and the only tier that describes what *should* be
         # deployed rather than what is. jaeger reaches it: no OpenAPI, no
         # /status, no registration.
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        chart = tmp_path / "helm" / "my-chart"
-        chart.mkdir(parents=True)
-        (chart / "Chart.yaml").write_text("name: my-chart\nversion: 0.5.2\nappVersion: 1.16.0\n")
+        synced = _Probes(tmp_path).chart(
+            "my-chart", chart="name: my-chart\nversion: 0.5.2\nappVersion: 1.16.0\n"
+        ).build()
         component = _comp(
             "svc",
             identifiers={"helm_chart": "my-chart"},
             endpoints={"openapi": None},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("1.16.0", "helm")
 
     def test_a_live_version_beats_the_chart(self, tmp_path):
         # The chart says what was meant to ship; the endpoint says what did.
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        chart = tmp_path / "helm" / "my-chart"
-        chart.mkdir(parents=True)
-        (chart / "Chart.yaml").write_text("appVersion: 1.16.0\n")
-        live = tmp_path / "openapi" / "svc" / "ci.json"
-        live.parent.mkdir(parents=True)
-        live.write_text(json.dumps({"info": {"version": "1.17.0"}}))
+        synced = (
+            _Probes(tmp_path)
+            .chart("my-chart", chart="appVersion: 1.16.0\n")
+            .body("openapi", "ci", {"info": {"version": "1.17.0"}})
+            .build()
+        )
         component = _comp(
             "svc",
             identifiers={"helm_chart": "my-chart"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("1.17.0", "openapi")
 
     def test_no_source_at_all_is_recorded_as_such(self, tmp_path):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
         component = _comp("svc", environments={"ci": Deployment(env="ci", url="https://svc.ci/")})
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], _Probes(tmp_path).build())[0]["environments"]["ci"]
         assert cell["deployed"] and cell["version"] is None
         assert cell["version_source"] is None
 
@@ -144,7 +189,8 @@ class TestVersionSourceChain:
         # anything else that would read as a deployment.
         cell = build_rows([component], synced)[0]["environments"]["dev"]
         assert cell == {
-            "deployed": False, "reason": "not in registry for dev"
+            "deployed": False, "reason": "SmartAPI lists no dev server",
+            "reason_key": "not-registered",
         }
 
 
@@ -152,8 +198,7 @@ class TestRecordsMatchedByInfores:
     """A record found by infores is the same document, found differently."""
 
     def _synced(self, tmp_path):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text(json.dumps({"hits": [{
+        return _Probes(tmp_path).registry([{
             "_id": "xyz",
             "info": {
                 "title": "Service API",
@@ -166,8 +211,7 @@ class TestRecordsMatchedByInfores:
                 {"url": "https://svc.ci/", "x-maturity": "staging"},
                 {"url": "https://svc/", "x-maturity": "production"},
             ],
-        }]}))
-        return SyncedData(tmp_path)
+        }]).build()
 
     def _row(self, tmp_path, **identifiers):
         return build_rows(
@@ -306,7 +350,10 @@ class TestCellReasons:
         }])
         component = _comp("svc", identifiers={"smartapi": "abc"})
         cell = build_rows([component], probes.build())[0]["environments"]["ci"]
-        assert cell == {"deployed": False, "reason": "not in registry for ci"}
+        assert cell == {
+            "deployed": False, "reason": "SmartAPI lists no ci server",
+            "reason_key": "not-registered",
+        }
 
     def test_no_such_host(self, tmp_path):
         # Nine of the derived candidates do not resolve; curl exits 6 and the
@@ -316,7 +363,7 @@ class TestCellReasons:
             status=None, error="URLError: nodename nor servname provided",
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["prod"]
-        assert cell["reason"] == "no such host"
+        assert (cell["reason"], cell["reason_key"]) == ("no such host", "no-such-host")
 
     def test_a_host_that_answers_as_another_service(self, tmp_path):
         # The dangerous one, and the reason `_confirm_derived` exists: the
@@ -327,7 +374,7 @@ class TestCellReasons:
             status=200, error=None, checked="document",
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["prod"]
-        assert cell["reason"] == "host answers as another service"
+        assert cell["reason"] == "the address serves another component"
 
     def test_a_live_host_nothing_could_verify(self, tmp_path):
         # The same 200, asked a weaker question. A component with no infores
@@ -339,21 +386,21 @@ class TestCellReasons:
             status=200, error=None, checked="root",
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["test"]
-        assert cell["reason"] == "host answers, unverified"
+        assert cell["reason"] == "a host answers, unconfirmed"
 
     def test_a_candidate_that_settled_nothing(self, tmp_path):
         probes = _Probes(tmp_path).rejected(
             "prod", "https://svc.transltr.io/", status=404, error=None
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["prod"]
-        assert cell["reason"] == "probed, not confirmed"
+        assert cell["reason"] == "guessed address, unconfirmed"
 
     def test_no_host_recorded(self, tmp_path):
         # Nothing known at all: no registration, no recorded URL, no candidate
         # ever derived. A gap in this repository, not a finding about the
         # platform, and the wording says so.
         cell = build_rows([_comp("svc")], _Probes(tmp_path).build())
-        assert cell[0]["environments"]["prod"]["reason"] == "no host recorded"
+        assert cell[0]["environments"]["prod"]["reason"] == "no address on file"
 
     def test_a_component_that_is_not_a_hosted_service(self, tmp_path):
         component = _comp("svc", hosted_at="Local")
@@ -365,7 +412,7 @@ class TestCellReasons:
         probes = (_Probes(tmp_path)
                   .probe("ci", 200)
                   .document("openapi", "ci", 404))
-        assert _cell(probes)["reason"] == "up · no API document"
+        assert _cell(probes)["reason"] == "no API document found"
 
     def test_up_serving_html_where_a_document_should_be(self, tmp_path):
         # A single-page app answers 200 to every path, so the fetch looks like
@@ -376,7 +423,7 @@ class TestCellReasons:
                   .document("openapi", "ci", 200, "<html><body>app</body></html>"))
         cell = _cell(probes)
         assert cell["document"] == "not-json"
-        assert cell["reason"] == "up · serves HTML, no API document"
+        assert cell["reason"] == "serves a web page, not an API document"
 
     def test_up_with_a_document_that_has_no_version(self, tmp_path):
         probes = (_Probes(tmp_path)
@@ -384,7 +431,7 @@ class TestCellReasons:
                   .document("openapi", "ci", 200, {"info": {"title": "KGX"}}))
         cell = _cell(probes)
         assert cell["document"] == "no-version"
-        assert cell["reason"] == "up · document has no version"
+        assert cell["reason"] == "API document has no version"
 
     def test_a_status_body_with_no_version_says_so_too(self, tmp_path):
         probes = (_Probes(tmp_path)
@@ -395,7 +442,23 @@ class TestCellReasons:
             endpoints={"openapi": None, "status": "status"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         ))
-        assert cell["reason"] == "up · document has no version"
+        assert cell["reason"] == "API document has no version"
+
+    def test_a_broken_api_document_outranks_a_status_body_with_no_version(
+        self, tmp_path
+    ):
+        # NameRes ES: its /status never carries a version, so letting that
+        # answer first would say "no version" on the day its OpenAPI 500s.
+        probes = (_Probes(tmp_path)
+                  .probe("ci", 200)
+                  .document("openapi", "ci", 500)
+                  .document("status", "ci", 200, {"status": "ok", "babel_version": None}))
+        cell = _cell(probes, _comp(
+            "svc",
+            endpoints={"openapi": "openapi.json", "status": "status"},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        ))
+        assert cell["reason"] == "API document answered HTTP 500"
 
     def test_up_with_nowhere_to_look_for_a_version(self, tmp_path):
         # The UI: four hosts that are up, record `openapi: null`, and publish
@@ -407,28 +470,28 @@ class TestCellReasons:
             endpoints={"openapi": None},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         ))
-        assert cell["reason"] == "up · no version endpoint"
+        assert cell["reason"] == "no version endpoint to read"
 
     def test_unreachable(self, tmp_path):
         probes = (_Probes(tmp_path)
                   .probe("ci", None, error="URLError: nodename nor servname")
                   .document("openapi", "ci", None, error="URLError: nodename"))
-        assert _cell(probes)["reason"] == "unreachable"
+        assert _cell(probes)["reason"] == "not answering"
 
     def test_an_http_error_on_the_document_of_a_live_host(self, tmp_path):
         probes = (_Probes(tmp_path)
                   .probe("ci", 200)
                   .document("openapi", "ci", 503))
-        assert _cell(probes)["reason"] == "HTTP 503"
+        assert _cell(probes)["reason"] == "API document answered HTTP 503"
 
     def test_a_403_on_the_document_is_the_documents_problem(self, tmp_path):
         probes = (_Probes(tmp_path)
                   .probe("ci", 200)
                   .document("openapi", "ci", 403))
-        assert _cell(probes)["reason"] == "HTTP 403"
+        assert _cell(probes)["reason"] == "API document answered HTTP 403"
 
     def test_nothing_probed_says_so_rather_than_guessing(self, tmp_path):
-        assert _cell(_Probes(tmp_path))["reason"] == "not probed"
+        assert _cell(_Probes(tmp_path))["reason"] == "not checked this run"
 
     def test_a_cell_with_a_version_has_no_reason(self, tmp_path):
         probes = (_Probes(tmp_path)
@@ -483,31 +546,27 @@ class TestHelmFacts:
     def test_images_come_from_the_per_chart_manifest(self, tmp_path):
         # Chart.yaml carries no image information at all; ncats-images-meta.yaml
         # is where it lives, and its keys are per-chart rather than a schema.
-        chart = tmp_path / "helm" / "name-lookup"
-        chart.mkdir(parents=True)
-        (chart / "Chart.yaml").write_text("version: 0.5.2\nappVersion: 1.5.2_2025sep1\n")
-        (chart / "ncats-images-meta.yaml").write_text(
-            "nameLookup:\n  image: ghcr.io/ncatstranslator/nameresolution\n"
-            "  version: v1.5.2\nsolr:\n  image: solr\n  version: '9.1'\n"
-        )
-        facts = _helm_facts(SyncedData(tmp_path), "name-lookup")
+        synced = _Probes(tmp_path).chart(
+            "name-lookup",
+            chart="version: 0.5.2\nappVersion: 1.5.2_2025sep1\n",
+            images="nameLookup:\n  image: ghcr.io/ncatstranslator/nameresolution\n"
+                   "  version: v1.5.2\nsolr:\n  image: solr\n  version: '9.1'\n",
+        ).build()
+        facts = _helm_facts(synced, ["name-lookup"])
         assert facts["version"] == "1.5.2_2025sep1"
-        assert facts["chart_version"] == "0.5.2"
         assert facts["images"] == ["nameresolution:v1.5.2", "solr:9.1"]
 
     def test_a_missing_chart_is_empty_not_an_error(self, tmp_path):
-        assert _helm_facts(SyncedData(tmp_path), "no-such-chart") == {
-            "version": None, "chart_version": None, "images": []}
+        assert _helm_facts(_Probes(tmp_path).build(), ["no-such-chart"]) == {
+            "version": None, "images": []}
 
     def test_no_chart_recorded_yields_nothing(self, tmp_path):
-        assert _helm_facts(SyncedData(tmp_path), None) == {}
+        assert _helm_facts(_Probes(tmp_path).build(), []) == {}
 
     def test_malformed_yaml_does_not_raise(self, tmp_path):
         # A 200 that was not really YAML. The page must still render.
-        chart = tmp_path / "helm" / "broken"
-        chart.mkdir(parents=True)
-        (chart / "Chart.yaml").write_text("this: [is: not: valid\n")
-        assert _helm_facts(SyncedData(tmp_path), "broken")["version"] is None
+        synced = _Probes(tmp_path).chart("broken", chart="this: [is: not: valid\n").build()
+        assert _helm_facts(synced, ["broken"])["version"] is None
 
 
 class TestUnregisteredEnvironments:
@@ -515,10 +574,8 @@ class TestUnregisteredEnvironments:
     registry rather than from how the URL was found."""
 
     def _synced(self, tmp_path, servers):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text(json.dumps({"hits": [{
-            "_id": "abc", "info": {}, "servers": servers}]}))
-        return SyncedData(tmp_path)
+        return _Probes(tmp_path).registry([
+            {"_id": "abc", "info": {}, "servers": servers}]).build()
 
     def test_a_recorded_environment_the_registry_omits_is_flagged(self, tmp_path):
         # answer-appraiser: registers production only, deployed to ci as well.
@@ -545,11 +602,9 @@ class TestUnregisteredEnvironments:
     def test_an_unregistered_component_is_not_flagged(self, tmp_path):
         # Nothing to be missing from. Flagging every environment of every
         # unregistered component would drown the components that are.
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
         component = _comp("svc", environments={
             "ci": Deployment(env="ci", url="https://svc.ci/")})
-        cells = build_rows([component], SyncedData(tmp_path))[0]["environments"]
+        cells = build_rows([component], _Probes(tmp_path).build())[0]["environments"]
         assert "unregistered" not in cells["ci"]
 
     def test_the_payload_counts_the_gaps(self, tmp_path):
@@ -579,10 +634,9 @@ class TestLiveOpenapiFacts:
             },
             "servers": [{"url": "https://svc.ci/", "x-maturity": "staging"}],
         }
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text(json.dumps({"hits": [record]}))
+        synced = _Probes(tmp_path).registry([record]).build()
         component = _comp("svc", identifiers={"smartapi": "abc"})
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         # The version does come from the registration. Nothing else does.
         assert cell["version_source"] == "smartapi"
         assert cell["trapi_operations"] == []
@@ -604,6 +658,15 @@ class TestLiveOpenapiFacts:
             "paths_count": 3,
             "title": "ARAX",
         }
+
+    def test_operations_are_trimmed_names_from_a_list_only(self):
+        # Read through `strings`: blanks and padding are not operation names,
+        # and a mapping is not a list of them, however its keys read.
+        def operations(value):
+            return _live_openapi_facts(
+                {"info": {"x-trapi": {"operations": value}}})["operations"]
+        assert operations([" lookup ", "", "  ", 3]) == ["lookup"]
+        assert operations({"lookup": {}}) == []
 
     def test_no_document_at_all_is_empty_not_an_error(self):
         assert _live_openapi_facts(None) == {
@@ -646,20 +709,16 @@ class TestStatusFacts:
         assert _status_facts({"message": {"text": "ok"}})["message"] is None
 
     def test_the_cell_carries_both(self, tmp_path):
-        (tmp_path / "manifest.json").write_text('{"fetches": []}')
-        (tmp_path / "smartapi.json").write_text('{"hits": []}')
-        path = tmp_path / "status" / "svc" / "ci.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({
+        synced = _Probes(tmp_path).body("status", "ci", {
             "status": "ok", "message": "Reporting results from primary core.",
             "recent_queries": {"count": 12, "p50_ms": 1.25, "p95_ms": 9.0},
-        }))
+        }).build()
         component = _comp(
             "svc",
             endpoints={"status": "status"},
             environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
         )
-        cell = build_rows([component], SyncedData(tmp_path))[0]["environments"]["ci"]
+        cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert cell["status_message"] == "Reporting results from primary core."
         assert cell["recent_queries"]["p50_ms"] == 1.2
 

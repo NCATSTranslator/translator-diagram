@@ -7,6 +7,9 @@ means you can rebuild the page a hundred times against one sync.
 Nothing imports this module, in either direction — same rule as cli.py.
 """
 
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import click
@@ -14,10 +17,10 @@ from dotenv import find_dotenv, load_dotenv
 
 from .components import load_components
 from .dashboard import build_payload, write_dashboard
-from .flow import isolated
+from .files import manifest_path
 from .privacy import load_policy
 from .privacy import verify as verify_policy
-from .sync import DEFAULT_MAX_AGE, sync
+from .sync import DEFAULT_MAX_AGE, DEFAULT_WORKERS, sync
 from .synced_data import SyncedData
 
 DEFAULT_COMPONENTS = Path("catalog/components")
@@ -29,6 +32,16 @@ PRIVATE_OUTPUT_DIR = Path("data/dashboard-private")
 
 
 def _load(components_dir: Path):
+    """Every component file in `components_dir`, relative to the working
+    directory and never walked up to, unlike the stage file, the policy and
+    the colours (`files.find_upward`).
+
+    The walk was tried, and it turned a refusal into a run in the wrong place:
+    `--output-dir` and `--sync-dir` stay relative to the working directory, so
+    a sync from `src/` found the components and wrote its cache to
+    `src/data/sync/`, which `.gitignore` (anchored at `/data/`) does not
+    cover. Failing here is what keeps the cache at the root.
+    """
     if not components_dir.is_dir():
         raise click.ClickException(
             f"No components directory at {components_dir}. Run from the "
@@ -52,7 +65,7 @@ def _load(components_dir: Path):
                    "seconds. 0 fetches everything.")
 @click.option("--force", is_flag=True,
               help="Re-fetch everything, ignoring --max-age.")
-@click.option("--workers", type=int, default=12, show_default=True,
+@click.option("--workers", type=int, default=DEFAULT_WORKERS, show_default=True,
               help="Parallel fetches.")
 def sync_main(components_dir, output_dir, max_age, force, workers):
     """Fetch what the component files point at, into a local cache.
@@ -82,7 +95,7 @@ def sync_main(components_dir, output_dir, max_age, force, workers):
         f"{counts['succeeded']}/{counts['attempted']} fetches succeeded "
         f"({counts['cached']} from cache, {counts['failed']} failed)."
     )
-    click.echo(f"Wrote {output_dir / 'manifest.json'}")
+    click.echo(f"Wrote {manifest_path(output_dir)}")
     if counts["succeeded"] == 0:
         raise click.ClickException(
             "Every fetch failed — check the network rather than the data."
@@ -103,7 +116,11 @@ def sync_main(components_dir, output_dir, max_age, force, workers):
 @click.option("--include-private", is_flag=True,
               help="Skip config/privacy.yaml and build the full page. For "
                    "local use: the result is not safe to publish.")
-def build_main(components_dir, sync_dir, output_dir, include_private):
+@click.option("--watch", is_flag=True,
+              help="Rebuild whenever a component file, the sync cache, catalog/, "
+                   "config/ or the package's own code changes. Reload the "
+                   "browser tab by hand.")
+def build_main(components_dir, sync_dir, output_dir, include_private, watch):
     """Compile the synced responses into a single self-contained page.
 
     Withholds what config/privacy.yaml names unless --include-private is
@@ -111,10 +128,14 @@ def build_main(components_dir, sync_dir, output_dir, include_private):
     rather than publishing it, and the workflow that publishes passes no flag
     at all, so it cannot regress into a full build by being edited.
     """
+    if watch:
+        _watch(components_dir, sync_dir, output_dir, include_private)
+        return
     components = _load(components_dir)
-    if not (sync_dir / "manifest.json").exists():
+    manifest = manifest_path(sync_dir)
+    if not manifest.exists():
         raise click.ClickException(
-            f"No manifest at {sync_dir / 'manifest.json'}. Run sync-components first."
+            f"No manifest at {manifest}. Run sync-components first."
         )
     synced = SyncedData(sync_dir)
     policy = None if include_private else load_policy()
@@ -155,12 +176,85 @@ def build_main(components_dir, sync_dir, output_dir, include_private):
         "Version sources: "
         + ", ".join(f"{source} {count}" for source, count in sorted(tally.items()))
     )
-    stranded = isolated(components)
+    # Read off the rows rather than recomputed: build_rows has already walked
+    # the flow depths, and the log should name what the page marks isolated.
+    stranded = sorted(row["id"] for row in payload["rows"] if row["isolated"])
     if stranded:
         click.echo(f"No recorded dependencies for: {', '.join(stranded)}")
     click.echo(f"Wrote {json_path}")
     click.echo(f"Wrote {html_path}")
     _warn_about_leftovers(output_dir, {html_path, json_path})
+
+
+def _watch(components_dir: Path, sync_dir: Path, output_dir: Path,
+           include_private: bool) -> None:
+    """Build, then build again each time a watched file changes, until Ctrl-C.
+
+    Each build runs `build-dashboard` in a fresh interpreter rather than
+    calling it in this one. In-process, an edit to cells.py or dashboard.py
+    would not take effect — the modules loaded at the start would keep running,
+    and `importlib.reload` across a package is not reliable — and a build that
+    fails, whether a ClickException or a YAML file saved halfway through an
+    edit, would end the watch rather than print and wait for the fix.
+    """
+    command = [
+        sys.executable, "-c",
+        "from translator_diagram.dashboard_cli import build_main; build_main()",
+        "--components", str(components_dir),
+        "--sync-dir", str(sync_dir),
+        "--output-dir", str(output_dir),
+    ]
+    if include_private:
+        command.append("--include-private")
+    roots = (Path(__file__).parent, components_dir, sync_dir,
+             Path("catalog"), Path("config"))
+    try:
+        seen = _snapshot(roots, output_dir)
+        subprocess.run(command, check=False)  # a failed build is printed, not fatal
+        click.echo("Watching for changes; Ctrl-C to stop.")
+        while True:
+            # ponytail: polls stat() over ~330 files each second; switch to
+            # watchfiles if the trees grow enough for that to show.
+            time.sleep(1)
+            now = _snapshot(roots, output_dir)
+            if now != seen:
+                seen = now
+                click.echo("Changed; rebuilding ...")
+                subprocess.run(command, check=False)
+    except KeyboardInterrupt:
+        pass
+
+
+def _snapshot(roots, output_dir: Path) -> dict[Path, int]:
+    """Every file under `roots` with its mtime, so comparing two snapshots
+    catches an edit, an addition and a deletion alike.
+
+    Skips `output_dir` where it lies inside a root — `--output-dir
+    data/sync/preview`, say — since otherwise each build's own writes would
+    set off the next, once a second for good. Only inside, not around: an
+    output directory of `.` contains every root, and skipping everything
+    under it would watch nothing.
+    """
+    output_dir = output_dir.resolve()
+    seen = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        root = root.resolve()
+        inside = output_dir if output_dir.is_relative_to(root) else None
+        for path in root.rglob("*"):
+            if "__pycache__" in path.parts or (
+                inside and path.is_relative_to(inside)
+            ):
+                continue
+            try:
+                if path.is_file():
+                    seen[path] = path.stat().st_mtime_ns
+            except FileNotFoundError:
+                # Gone between the walk and the stat: an editor's atomic save,
+                # or a sync rewriting its cache. The next snapshot sees it.
+                pass
+    return seen
 
 
 def _warn_about_leftovers(output_dir: Path, written: set[Path]) -> None:
