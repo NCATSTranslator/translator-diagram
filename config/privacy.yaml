@@ -12,6 +12,12 @@
 # must not silently stop being withheld. tests/test_privacy.py enforces it.
 
 # Whole rows, dropped from the table and from overview.json.
+#
+# A withheld component's charts go with it, but only the charts it claims in
+# `identifiers.helm_chart`. A new chart upstream whose name contains a
+# withheld id as a word (`jaeger_v2`: `_` is not a letter or digit) is listed
+# by name among the unclaimed charts, and the build stops on it. If the chart
+# belongs to the withheld component, claim it in that component's file.
 components:
   - id: jaeger
     reason: >-
