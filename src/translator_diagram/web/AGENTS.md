@@ -39,7 +39,9 @@ have, fails the same way, because the page itself would just show the Overview.
 `--measure` sweeps 1000–1700px, reports the table's `scrollWidth` against its
 `clientWidth` with a classic scrollbar taking its room, and exits 1 on an
 overflow it does not know about, as it does today (see below; no screenshot
-shows this); it exits 2 if there is no table to measure. The docstring has the
+shows this); it exits 2 if there is no table to measure. Every shot also
+records what the page's Content Security Policy blocked, and the run exits 1
+naming it (see *Things that look wrong but aren't*). The docstring has the
 rest. Build to a directory of your own while a `build-dashboard --watch` is
 running: the watcher rewrites `data/dashboard/` with the published policy on
 every code change, and a shot of it is a shot of that build.
@@ -88,7 +90,9 @@ beside itself — relative paths must still resolve — and inject a script befo
 the bootstrap that returns a fixed `matches` for that query. This is the same
 stubbing trick as the JS note below. Insert it straight after
 `<meta charset="utf-8">`: the page writes no `<head>` tag (HTML implies it), so
-a script that looks for `<head>` to insert after finds nothing.
+a script that looks for `<head>` to insert after finds nothing. Straight
+after the charset is also before the Content Security Policy's `<meta>`, which
+governs only what follows it; anywhere later, the policy refuses the stub.
 
 **The stub must answer the reduced-motion query too.** `core.js` asks
 `matchMedia("(prefers-reduced-motion: reduce)")` through `TD.motion.enabled`,
@@ -244,6 +248,18 @@ expansion animation — which issue #22 tracks. `TD.row` is where a fact about
 a row is said once for every view.
 
 ## Things that look wrong but aren't
+
+**Code that injects anything does nothing, silently.** The page carries a
+Content Security Policy (`content_security_policy` in `dashboard.py`, which
+says why each directive is what it is). It allows the page's own two scripts
+and one stylesheet by hash, and `style=` attributes, and nothing else: an
+`onclick="…"` in a template, a `<style>` or `<script>` element added at run
+time, `eval`, and any fetch are all refused, with a console error and no
+other sign. Use `addEventListener`, a class in `web/*.css`, or
+`element.style.setProperty` (CSSOM is not governed) instead. The Map's export
+builds a `<style>` inside a detached SVG clone, which is fine: it is never in
+the document. Every `tools/shoot.py` run reports what the policy blocked and
+exits 1, so a shot is also the check.
 
 **This is not a module system, on purpose.** The files are concatenated in
 `JS_FILES` order into one `<script>`. Each wraps its body in its own

@@ -145,7 +145,9 @@ all. Its comments say why.
 
 `index.html` is self-contained. The CSS and JS under `src/translator_diagram/web/`
 are concatenated in a fixed order and inlined, and the payload is embedded, so
-the file works from `file://` with no server. The same payload is written
+the file works from `file://` with no server. A Content Security Policy at
+the top allows those inline blocks by hash and nothing else; see
+[`docs/security.md`](security.md). The same payload is written
 beside it as `overview.json`, the machine-readable contract. The two list views,
 Overview (the version table) and Map (the same components laid out by stage,
 with their connections), read one payload, and a third view, Component, shows
