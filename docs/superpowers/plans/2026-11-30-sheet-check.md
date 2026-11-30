@@ -28,6 +28,14 @@ section *PR 1*.
 
 ## Global Constraints
 
+- **The sheet copy this plan uses:** `data/sheet-now/components.csv`.
+  - It is a download from 2026-11-29. `data/` is gitignored, so another
+    checkout won't have it.
+  - If it is missing, ask the maintainer to run
+    `uv run generate-diagram --google-sheet --output-dir data/sheet-now`.
+    Don't fetch the sheet yourself.
+  - If the copy is newer, the counts in Task 1 may differ. Trust the copy,
+    and say in the PR what changed.
 - **The `.env` file:** never read it. Test against
   `data/sheet-now/components.csv` or against CSVs built in `tmp_path`. Never
   run the default download, which fetches the live sheet.
