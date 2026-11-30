@@ -14,6 +14,7 @@ minus rows rather than a different page.
 
 import base64
 import dataclasses
+import hashlib
 import json
 from collections import Counter
 from importlib import resources
@@ -450,6 +451,76 @@ def _favicon_data_uri() -> str:
     return "data:image/x-icon;base64," + base64.b64encode(raw).decode("ascii")
 
 
+# The theme bootstrap. Kept out of render_html's f-string so its braces are
+# the script's own, and so the text hashed for the policy is the text emitted.
+THEME_SCRIPT = """
+// Applied before the body renders, or the page flashes the wrong theme.
+(() => {
+  // "auto" — follow the operating system — is the default, and the only way
+  // out of it is someone clicking the theme button on this page.
+  let choice = "auto";
+  try {
+    const stored = localStorage.getItem("theme");
+    if (stored === "light" || stored === "dark" || stored === "auto") choice = stored;
+  } catch { /* storage unavailable: fall back to the system preference */ }
+  const dark = choice === "dark" ||
+    (choice === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.themeChoice = choice;
+})();
+"""
+
+
+def _source_hash(text: str) -> str:
+    """A CSP source expression allowing one inline block, by its exact text."""
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    return f"'sha256-{base64.b64encode(digest).decode('ascii')}'"
+
+
+def content_security_policy(scripts: tuple[str, ...], styles: tuple[str, ...]) -> str:
+    """The policy the page declares, allowing exactly the inline blocks given.
+
+    What it is for is limiting an escaping mistake: a value that reaches
+    `innerHTML` without `esc` can add markup, but not run a script, load one,
+    or send anything anywhere. Every executable `<script>` is allowed by its
+    hash, so one injected later has none; the JSON payload is not executed and
+    needs no hash.
+
+    - `default-src 'none'`: the page fetches nothing, so nothing needs
+      allowing — no `connect-src`, fonts, frames or workers. A change that
+      adds a fetch has to add it here, which is the point.
+    - `img-src data:`: the favicon, and the Map's PNG export, which draws the
+      SVG through an `<img>` from a data: URL (map.js says why not blob:).
+    - Styles: the `<style>` block by hash, but `style=` attributes are allowed
+      outright (`style-src-attr 'unsafe-inline'`). Four templates write one —
+      a bar's width, an owner's colour, an animation index — and the tests
+      render those templates as strings with no document, so moving them to
+      CSSOM would cost that. With `img-src` and `font-src` closed, an injected
+      style attribute can restyle the page but not send anything out.
+      `style-src 'unsafe-inline'` is the fallback for a browser that does not
+      know `-elem` and `-attr` (Safari before 15.4, Firefox before 108),
+      which then behaves as it did with no policy; every other browser ignores
+      it for these two.
+    - `base-uri` and `form-action` are not covered by `default-src`, and a
+      `<base>` or `<form>` injected through `innerHTML` would otherwise be
+      able to redirect relative links or post somewhere.
+
+    `frame-ancestors`, reporting and `sandbox` are ignored in a `<meta>`
+    policy, and GitHub Pages cannot send headers, so framing stays open; see
+    docs/security.md.
+    """
+    return "; ".join([
+        "default-src 'none'",
+        "script-src " + " ".join(_source_hash(text) for text in scripts),
+        "style-src-elem " + " ".join(_source_hash(text) for text in styles),
+        "style-src-attr 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        "img-src data:",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ])
+
+
 def render_html(payload: dict[str, Any]) -> str:
     """One self-contained page.
 
@@ -458,13 +529,21 @@ def render_html(payload: dict[str, Any]) -> str:
     payload is written beside it as overview.json, which is the contract a
     scheduled job would publish; keeping both means the page never has to
     choose between being shareable and being automatable.
+
+    Each inline block's text is built first and emitted verbatim, so the hash
+    in the policy is of exactly what the browser reads. The policy comes
+    straight after the charset, before anything it governs.
     """
     data = json.dumps(payload, indent=None, separators=(",", ":"))
     # </script> inside a JSON string would close the tag early.
     data = data.replace("</", "<\\/")
+    style = f"\n{_assets(CSS_FILES)}\n"
+    app = f"\n{_assets(JS_FILES)}\n"
+    policy = content_security_policy((THEME_SCRIPT, app), (style,))
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Reachable, but not indexed. Someone given the link gets the page; a search
      for a hostname on it does not. The privacy policy decides what the page
@@ -474,31 +553,12 @@ def render_html(payload: dict[str, Any]) -> str:
 <meta name="robots" content="noindex, nofollow">
 <title>Translator Components</title>
 <link rel="icon" type="image/x-icon" href="{_favicon_data_uri()}">
-<style>
-{_assets(CSS_FILES)}
-</style>
-<script>
-// Applied before the body renders, or the page flashes the wrong theme.
-(() => {{
-  // "auto" — follow the operating system — is the default, and the only way
-  // out of it is someone clicking the theme button on this page.
-  let choice = "auto";
-  try {{
-    const stored = localStorage.getItem("theme");
-    if (stored === "light" || stored === "dark" || stored === "auto") choice = stored;
-  }} catch {{ /* storage unavailable: fall back to the system preference */ }}
-  const dark = choice === "dark" ||
-    (choice === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.documentElement.dataset.themeChoice = choice;
-}})();
-</script>
+<style>{style}</style>
+<script>{THEME_SCRIPT}</script>
 <body>
 <div id="app"></div>
 <script type="application/json" id="payload">{data}</script>
-<script>
-{_assets(JS_FILES)}
-</script>
+<script>{app}</script>
 </body>
 """
 

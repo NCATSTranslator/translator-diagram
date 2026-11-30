@@ -1,12 +1,16 @@
 """Assembling the payload and rendering the page, from a fixture directory."""
 
 import base64
+import hashlib
 import inspect
 import json
 import re
 from html import unescape
+from html.parser import HTMLParser
 from importlib import resources
 from pathlib import Path
+
+import pytest
 
 from tests.dashboard_helpers import _comp, _Probes, _row
 from translator_diagram import dashboard
@@ -339,6 +343,107 @@ class TestRendering:
         # AGENTS.md being listed is not enough: cut to a stub, or rewrapped
         # into short lines, it would leave the loop above nothing to compare.
         assert compared, "no line of web/AGENTS.md is long enough to check"
+
+
+class _Blocks(HTMLParser):
+    """Every <script> and <style> with its exact text, and the page's policy,
+    read the way a browser's tokenizer reads them rather than by regex."""
+
+    def __init__(self, html):
+        super().__init__(convert_charrefs=False)
+        self.blocks, self.policies, self.order = [], [], []
+        self._open = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "meta" and (attrs.get("http-equiv") or "").lower() == "content-security-policy":
+            self.policies.append(attrs["content"])
+            tag = "policy"
+        self.order.append(tag)
+        if tag in ("script", "style"):
+            self._open = [tag, attrs, ""]
+
+    def handle_data(self, data):
+        if self._open is not None:
+            self._open[2] += data
+
+    def handle_endtag(self, tag):
+        if self._open is not None and tag == self._open[0]:
+            self.blocks.append(tuple(self._open))
+            self._open = None
+
+
+def _directives(policy):
+    return {
+        name: rest.split()
+        for name, _, rest in (part.strip().partition(" ") for part in policy.split(";"))
+    }
+
+
+def _hash(text):
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+
+
+class TestContentSecurityPolicy:
+    """The policy is what stops an escaping mistake from running a script, so
+    what it allows has to be exactly what the page ships. A hash that drifts
+    from its block does not fail quietly here: the browser refuses the block
+    and the page is blank, which is what these catch before a browser does."""
+
+    @pytest.fixture
+    def page(self, component, synced):
+        return _Blocks(render_html(build_payload([component], synced)))
+
+    def test_there_is_one_policy_and_it_comes_before_what_it_governs(self, page):
+        """A <meta> policy governs only what follows it."""
+        assert len(page.policies) == 1
+        assert page.order.index("policy") < min(
+            page.order.index(tag) for tag in ("link", "style", "script"))
+
+    def test_every_executable_script_is_allowed_by_its_own_hash_and_nothing_else(self, page):
+        allowed = _directives(page.policies[0])["script-src"]
+        executable = [text for tag, attrs, text in page.blocks
+                      if tag == "script" and attrs.get("type") != "application/json"]
+        assert len(executable) == 2, "a script was added or removed: check it is hashed"
+        assert sorted(allowed) == sorted(_hash(text) for text in executable)
+
+    def test_the_payload_is_not_executable_and_so_needs_no_hash(self, page):
+        scripts = [attrs for tag, attrs, _ in page.blocks if tag == "script"]
+        assert {"type": "application/json", "id": "payload"} in scripts
+
+    def test_the_stylesheet_is_allowed_by_its_own_hash(self, page):
+        directives = _directives(page.policies[0])
+        styles = [text for tag, _, text in page.blocks if tag == "style"]
+        assert directives["style-src-elem"] == [_hash(text) for text in styles]
+
+    def test_nothing_loads_from_anywhere(self, page):
+        """No host, no 'self', no eval, no inline script: the page fetches
+        nothing and runs only what it was built with. Adding a fetch should
+        mean editing content_security_policy, on purpose."""
+        directives = _directives(page.policies[0])
+        assert directives["default-src"] == ["'none'"]
+        assert directives["img-src"] == ["data:"]
+        assert directives["base-uri"] == ["'none'"]
+        assert directives["form-action"] == ["'none'"]
+        sources = {source for values in directives.values() for source in values}
+        for source in sources:
+            assert source.startswith("'sha256-") or source in {
+                "'none'", "data:", "'unsafe-inline'"
+            }, source
+        for name in ("default-src", "script-src", "style-src-elem", "img-src"):
+            assert "'unsafe-inline'" not in directives[name], name
+
+    def test_data_from_the_sheet_cannot_change_the_policy(self, synced):
+        """The hashes cover code, not the payload, so the policy is the same
+        whatever the data says, and a quote in a note cannot end the
+        attribute it sits in."""
+        policies = {
+            _Blocks(render_html(build_payload([_comp(
+                "svc", identifiers={"smartapi": "abc"}, notes=notes)], synced))).policies[0]
+            for notes in ("plain", '"; script-src *; x="', "</script><script>alert(1)</script>")
+        }
+        assert len(policies) == 1
 
 
 class TestEdges:

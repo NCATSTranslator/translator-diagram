@@ -251,10 +251,23 @@ repository topics belong to other teams. Treat every field as hostile markup.
   `tests/web/urlstate.test.js` covers the check.
 - **The inlined payload** has `</` escaped, so a string cannot close the
   `<script>` tag early.
+- **A Content Security Policy** in a `<meta>` at the top of the page, so an
+  escaping mistake can add markup but not run it: an injected `<script>`,
+  `onerror=` handler or `<style>` element is refused, and the page can load
+  nothing from anywhere (`default-src 'none'`, `img-src data:`, `base-uri` and
+  `form-action 'none'`). The two inline scripts and the stylesheet are allowed
+  by hashes computed when the page is built, so nothing has to be updated by
+  hand when the JS or CSS changes. `style=` attributes are allowed outright:
+  four templates write one, and with nothing loadable an injected one can
+  restyle the page but send nothing out. `content_security_policy` in
+  `dashboard.py` gives the reasons for each directive,
+  `tests/test_dashboard.py` pins the hashes to the blocks, and
+  `tools/shoot.py` exits 1 if the policy blocks anything while it shoots.
 - **URL state.** Query parameters are parsed against a fixed vocabulary
   (`TD.url.parse` in `core.js`), so a crafted link can only select views,
   sorts and filters that already exist.
-- **No third-party resources.** No external scripts, fonts, CDNs or analytics.
+- **No third-party resources.** No external scripts, fonts, CDNs or analytics,
+  which the policy above now enforces in the browser too.
   The page is one self-contained file, so a compromised third party cannot
   change it and no viewer's visit is reported to anyone. `localStorage` holds
   only the theme choice.
@@ -293,16 +306,23 @@ repository topics belong to other teams. Treat every field as hostile markup.
   but nothing yet drives the DOM itself
   ([#22](https://github.com/NCATSTranslator/translator-diagram/issues/22)).
 - **External scripts, stylesheets, fonts or images** loaded at view time.
+- **A way round the policy.** An inline `on…=` handler, a `<script>` or
+  `<style>` element made at run time, `eval` or `new Function`, or a fetch.
+  Each is refused by the browser, so the symptom is a part of the page that
+  silently does nothing. If one is truly needed, change
+  `content_security_policy` on purpose and say why there; never add
+  `'unsafe-inline'` to `script-src`.
 - **A deploy from anywhere but `main`.** The deploy job's `if:` names `main`
   alone, whichever event started the run, and the `github-pages` environment
   refuses other branches. Keep both.
 
 ### Open
 
-- **No Content Security Policy.** The page is one file with inline script and
-  style. A `<meta http-equiv="Content-Security-Policy">` with hashes, or
-  `script-src 'self'` once assets are split out, would limit the damage of an
-  escaping mistake.
+- **The page can be framed.** `frame-ancestors` is ignored in a `<meta>`
+  policy, and GitHub Pages cannot send a header, so another site can show the
+  page in a frame. The page has no forms, sign-in or actions that change
+  anything, so there is little to trick a viewer into clicking; it would
+  matter if it ever gained one.
 - **Dependabot security updates and secret scanning are off.** Vulnerability
   alerts are on, so a known-vulnerable package in `uv.lock` is flagged, but
   nothing opens the fix as a pull request ahead of the weekly update, and
@@ -327,9 +347,11 @@ rendering path or a workflow step:
   that host, and it must not appear in `data/sync/manifest.json`, the cache, or
   an error message.
 - [ ] **A new fetch.** How many requests per run, on which triggers, against
-  whose service?
+  whose service? A fetch from the page itself also needs `connect-src` in
+  `content_security_policy`, deliberately.
 - [ ] **A new rendering path.** Is every value escaped and every link checked?
-  Does it load nothing external?
+  Does it load nothing external? Does `tools/shoot.py` still exit 0, so the
+  policy blocks nothing on it?
 - [ ] **A workflow change.** A new action is pinned to a commit SHA with its
   version in a comment, and, if it is a composite (`using: composite` in its
   `action.yml`), the actions it runs are pinned too. The deploy job still
