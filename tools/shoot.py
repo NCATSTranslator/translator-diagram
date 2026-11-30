@@ -63,8 +63,17 @@ them rather than measuring something other than what they ask for.
 A build older than the page's source gets a one-line warning on stderr, and the
 run carries on: an old build may be what you meant to shoot.
 
+Every shot also checks the page's Content Security Policy: anything the policy
+blocked while the page loaded or was acted on — an inline style or script
+whose hash the build did not list, a resource it did not allow — is named on
+stderr, and the run exits 1 once every shot is taken. A shot of a page with
+something blocked is a shot of a page that is missing it, so this is the check
+that says so. `--measure` does not check: it adds a stylesheet of its own,
+so it runs with the policy switched off.
+
 Exit status: 0 when it did what was asked, 1 when `--measure` found an overflow
-it should fail on, 2 when it could not do what was asked (no build, no browser,
+it should fail on or a shot found something the policy blocked, 2 when it could
+not do what was asked (no build, no browser,
 a bad flag, a page that would not load or do as its path said, an action that
 timed out).
 
@@ -148,6 +157,15 @@ FREEZE_DATE = """{
     get: (real, name) => (name === "now" ? () => now : Reflect.get(real, name)),
   });
 }"""
+
+# Records what the page's Content Security Policy blocks, for `blocked`. The
+# event, not the console: it is the same in every engine, and carries the
+# directive. Init scripts are not subject to the policy, so this one runs.
+CSP_LISTENER = """document.addEventListener("securitypolicyviolation", (event) => {
+  (globalThis.__cspBlocked ||= []).push(
+    `${event.effectiveDirective} blocked ${event.blockedURI || "an inline block"}` +
+    (event.sample ? ` (${event.sample})` : ""));
+}, true);"""
 
 # The parts of a query the page did not act on. Everything it understands comes
 # back out of `TD.url.serialize` unless it is the default, which covers an
@@ -256,11 +274,18 @@ class Missing(Exception):
 
 
 def new_context(browser, now: datetime, **options):
-    """A browser context with motion off and the page's clock frozen at `now`."""
+    """A browser context with motion off, the page's clock frozen at `now`,
+    and what its Content Security Policy blocks recorded for `blocked`."""
     context = browser.new_context(reduced_motion="reduce", **options)
     context.set_default_timeout(ACTION_TIMEOUT_MS)
     context.add_init_script(FREEZE_DATE % round(now.timestamp() * 1000))
+    context.add_init_script(CSP_LISTENER)
     return context
+
+
+def blocked(page) -> list[str]:
+    """What the policy has blocked on this page since the last call."""
+    return page.evaluate("() => (globalThis.__cspBlocked || []).splice(0)")
 
 
 def arrive(page, url: str) -> None:
@@ -297,7 +322,8 @@ def grow_to_fit(page, width: int) -> None:
     raise Missing(f"{page.url} still scrolls at {width}x{height}; --full cannot fit it")
 
 
-def shoot(page, base: str, path: str, width: int, args: argparse.Namespace, target: Path) -> None:
+def shoot(page, base: str, path: str, width: int, args: argparse.Namespace, target: Path) -> list[str]:
+    """Take one shot, and return what the page's policy blocked while it did."""
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -340,7 +366,9 @@ def shoot(page, base: str, path: str, width: int, args: argparse.Namespace, targ
         page.evaluate(SETTLE)
     target.parent.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(target))
-    print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
+    shown = target.relative_to(ROOT) if target.is_relative_to(ROOT) else target
+    print(shown)
+    return [f"{shown}: {line}" for line in blocked(page)]
 
 
 def measure(page, base: str, widths: list[int]) -> bool:
@@ -425,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     now = frozen_now(args.build_dir)
     server, base = serve(args.build_dir)
     overflowed = False
+    refused: list[str] = []
     try:
         with sync_playwright() as playwright:
             try:
@@ -438,7 +467,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             try:
                 if args.measure:
-                    context = new_context(browser, now)
+                    # SCROLLBAR_CSS goes in as a <style>, which the page's
+                    # policy refuses: it allows its own stylesheet by hash.
+                    context = new_context(browser, now, bypass_csp=True)
                     overflowed = measure(context.new_page(), base, widths)
                     context.close()
                 for theme in ([] if args.measure else themes):
@@ -446,23 +477,29 @@ def main(argv: list[str] | None = None) -> int:
                     for width in widths:
                         page = context.new_page()
                         for path in paths:
-                            shoot(page, base, path, width, args, out / f"{slug(path)}{actions}-{theme}-{width}.png")
+                            refused += shoot(page, base, path, width, args,
+                                             out / f"{slug(path)}{actions}-{theme}-{width}.png")
                         page.close()
                     context.close()
             except (Missing, PlaywrightError) as error:
                 # A PlaywrightError here is an action that timed out or a page
                 # that would not load. Its call log names what intercepted the
-                # pointer, which is the useful part, and exit 1 means overflow.
+                # pointer, which is the useful part, and exit 1 means the page
+                # failed a check.
                 print(error, file=sys.stderr)
                 return 2
             browser.close()
     finally:
         server.shutdown()
+    for line in refused:
+        print(line, file=sys.stderr)
+    if refused:
+        print("The page's Content Security Policy blocked the above; "
+              "see content_security_policy in dashboard.py.", file=sys.stderr)
     if overflowed:
         print(f"The table overflows its window at {OVERFLOW_FLOOR}px or wider, beyond the known band.",
               file=sys.stderr)
-        return 1
-    return 0
+    return 1 if refused or overflowed else 0
 
 
 if __name__ == "__main__":
