@@ -137,6 +137,15 @@ triggers or retries should state what it adds per run.
   from the row is withheld there as well, and the view says "withheld" in its
   place. `tests/test_privacy.py` fills every key the schema allows and fails
   if a withheld row field leaves its value behind in the file.
+- **The tracing console needs a password.** Jaeger on
+  `translator-otel.{ci,test,}.transltr.io` used to answer its query API
+  without a credential, and traces can carry query contents, internal
+  hostnames and headers. On 2026-11-29 all three hosts answered `401` with
+  `WWW-Authenticate: Basic realm="Jaeger"`, for `/api/services` and for the
+  root alike. That was fixed where it is served, as the ground rule above
+  asks: withholding the `jaeger` row could not have helped, since the URLs are
+  in this public repository
+  ([#44](https://github.com/NCATSTranslator/translator-diagram/issues/44)).
 - **Placeholder ingress hosts are dropped** (`fillthisin`, `ingress_HOST`)
   rather than published as if they were hostnames.
 - **Redaction is the default.** `build-dashboard` withholds unless given
@@ -214,21 +223,14 @@ triggers or retries should state what it adds per run.
 
 ### Open
 
-- **Is the Jaeger query API reachable without authentication?** `sync.py`
-  reads `https://translator-otel.{ci,test,}.transltr.io/api/services` with no
-  credential. If that works from the public internet, the trace search API on
-  the same host probably does too. Traces can carry query contents, internal
-  hostnames and headers. This needs confirming with ITRB, and fixing there if
-  so. Withholding the `jaeger` row does not help: the URLs are in this public
-  repository. Tracked in
-  [#44](https://github.com/NCATSTranslator/translator-diagram/issues/44).
 - **Handing out the full build.** Its own directory stops accidents, not
   decisions: sharing it on purpose is
   [#38](https://github.com/NCATSTranslator/translator-diagram/issues/38).
 - **The diagram is not covered by the privacy policy.** Its SVG tooltips embed
   owner, status and notes from the Google Sheet, and `components.json` carries
   every column of every row that is not hidden. Both must be reviewed before
-  #10 publishes them.
+  they are published, which is
+  [#10](https://github.com/NCATSTranslator/translator-diagram/issues/10).
 
 ## 3. The page and its build as attack surfaces
 
