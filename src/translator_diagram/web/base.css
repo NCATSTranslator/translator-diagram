@@ -178,6 +178,23 @@ code {
   padding: var(--sp-5) var(--sp-5) 0;
 }
 
+/* Only on a full build, at the top of the page above the filters. A note
+   rather than an error: one 3px rule on the left, edged in --bad, the one warm
+   colour the page keeps, so it is not read as part of the table below. */
+/* The danger tint the down cells use, across the full content width: a full
+   build has to be told apart from the published page at a glance, and a
+   quiet box beside the filters was easy to read past. */
+.fullbuild {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--bad);
+  background: var(--down);
+  font-size: var(--fs-body);
+}
+/* `build-dashboard` breaks at its hyphen otherwise, and a command split
+   across two lines reads as two words. */
+.fullbuild code { white-space: nowrap; }
+
 /* --- Filter strip --------------------------------------------------------- */
 
 .filters {

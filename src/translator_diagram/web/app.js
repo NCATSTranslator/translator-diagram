@@ -156,6 +156,18 @@
 
   /* --- Shell ------------------------------------------------------------------ */
 
+  /* A full build (--include-private) looks exactly like the published page, so
+     it says what it is: here, and in the tab title (set once at boot, so a
+     second shell() cannot prefix it twice), which is what is left to read when
+     the file has been passed on. Strictly `true`, so a payload from before the
+     key existed shows nothing rather than guessing. */
+  function fullBuildNote() {
+    if (DATA.full_build !== true) return "";
+    return `<p class="fullbuild" role="note"><strong>Full build: nothing withheld.</strong>
+      This page skipped <code>config/privacy.yaml</code>. Do not publish or pass it
+      on; a plain <code>build-dashboard</code> makes the page to share.</p>`;
+  }
+
   function shell() {
     document.getElementById("app").innerHTML = `
       <div class="topbar">
@@ -165,6 +177,7 @@
         <div class="topright">${syncPanelHtml()}<button type="button" class="btn icon" id="theme"></button></div>
       </div>
       <main class="page">
+        ${fullBuildNote()}
         <div class="filters">
           <input type="search" id="q" placeholder="Search components, versions, ids…"
                  aria-label="Search components">
@@ -376,6 +389,7 @@
   /* --- Boot --------------------------------------------------------------------- */
 
   TD.table.ensureColumns();
+  if (DATA.full_build === true) document.title = `Full build · ${document.title}`;
   shell();
   controls();
   renderTheme();

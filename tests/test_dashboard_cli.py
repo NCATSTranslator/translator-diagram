@@ -151,6 +151,79 @@ class TestTheOutputIsOnlyThePage:
         assert (workspace / "out" / "notes" / "AGENTS.md").exists()
 
 
+class TestAFullBuildHasItsOwnDirectory:
+    """So it cannot overwrite the publishable build and be shared from there."""
+
+    def _outputs(self, workspace, *args):
+        with CliRunner().isolated_filesystem(temp_dir=workspace) as cwd:
+            result = CliRunner().invoke(build_main, [
+                "--components", str(workspace / "catalog" / "components"),
+                "--sync-dir", str(workspace / "sync"),
+                *args,
+            ])
+            assert result.exit_code == 0, result.output
+            return sorted(
+                str(path.relative_to(cwd)) for path in Path(cwd).rglob("overview.json")
+            )
+
+    def test_a_plain_build_writes_the_public_directory(self, workspace):
+        assert self._outputs(workspace) == ["data/dashboard/overview.json"]
+
+    def test_a_full_build_writes_somewhere_else(self, workspace):
+        assert self._outputs(workspace, "--include-private") == [
+            "data/dashboard-private/overview.json"
+        ]
+
+    def test_an_explicit_directory_wins_over_either_default(self, workspace):
+        """The private default is a default: someone who names a directory
+        gets that directory, with or without the flag."""
+        for args in ([], ["--include-private"]):
+            assert self._outputs(workspace, "--output-dir", "chosen", *args) == [
+                "chosen/overview.json"
+            ], args
+
+
+class TestAFullBuildLeftInThePublicDirectoryIsNamed:
+    """Before full builds had their own directory, --include-private wrote
+    over data/dashboard/, with no banner. A build elsewhere leaves that page
+    in place, so it says what is there."""
+
+    def _build_beside(self, workspace, payload, *args):
+        with CliRunner().isolated_filesystem(temp_dir=workspace) as cwd:
+            public = Path(cwd) / "data" / "dashboard"
+            public.mkdir(parents=True)
+            (public / "overview.json").write_text(json.dumps(payload))
+            result = CliRunner().invoke(build_main, [
+                "--components", str(workspace / "catalog" / "components"),
+                "--sync-dir", str(workspace / "sync"),
+                *args,
+            ])
+            assert result.exit_code == 0, result.output
+            return result.output
+
+    def test_an_unlabelled_full_build_is_named(self, workspace):
+        output = self._build_beside(workspace, {"rows": []}, "--include-private")
+        assert "data/dashboard holds a full build, from before" in output
+
+    def test_a_labelled_full_build_is_named(self, workspace):
+        output = self._build_beside(workspace, {"full_build": True},
+                                    "--include-private")
+        assert "data/dashboard holds a full build." in output
+
+    @pytest.mark.parametrize("payload", [
+        {"full_build": False},
+        {"redacted": {"components": 2}},  # a plain build from before the key
+    ])
+    def test_a_publishable_build_is_not(self, workspace, payload):
+        output = self._build_beside(workspace, payload, "--include-private")
+        assert "holds a full build" not in output
+
+    def test_a_build_into_the_public_directory_does_not_check_it(self, workspace):
+        """It has just replaced whatever was there."""
+        output = self._build_beside(workspace, {"rows": []})
+        assert "holds a full build" not in output
+
+
 class TestAMissingPolicyStopsTheBuild:
     def test_no_policy_and_no_flag_is_an_error(self, workspace):
         """Not an empty policy. "Cannot find the file" must never be the path
@@ -314,3 +387,28 @@ class TestWatch:
         assert len(builds) == 2
         assert "--watch" not in builds[0]
         assert "--include-private" in builds[0]
+
+    def test_with_no_output_dir_it_builds_into_the_default(self, monkeypatch,
+                                                           workspace):
+        """The default depends on --include-private, so it is settled before
+        the watch starts: the watch needs it to skip its own output, and each
+        rebuild is passed it rather than choosing again."""
+        monkeypatch.chdir(workspace)
+
+        def stop(_seconds):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(dashboard_cli.time, "sleep", stop)
+        builds = []
+        monkeypatch.setattr(dashboard_cli.subprocess, "run",
+                            lambda command, **_: builds.append(command))
+        for args, expected in (([], "data/dashboard"),
+                               (["--include-private"], "data/dashboard-private")):
+            builds.clear()
+            result = CliRunner().invoke(build_main, [
+                "--components", "catalog/components", "--sync-dir", "sync",
+                "--watch", *args,
+            ])
+            assert result.exit_code == 0, result.output
+            command = builds[0]
+            assert command[command.index("--output-dir") + 1] == expected, args

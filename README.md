@@ -250,7 +250,8 @@ open data/dashboard/index.html
 # stops it). Reload the tab by hand; a new sync is still a separate step.
 uv run build-dashboard --watch
 
-# Everything, including what a published build withholds. Local use only.
+# Everything, including what a published build withholds. Local use only;
+# written to data/dashboard-private/ so it cannot replace the public build.
 uv run build-dashboard --include-private
 ```
 
@@ -321,7 +322,11 @@ gh run download "$id" --name dashboard --dir data/pages-preview
 `build-dashboard` withholds what [`config/privacy.yaml`](config/privacy.yaml)
 names — today the tracing console, the internal test rig, and the container
 image tags that would turn the version grid into a CVE-matching inventory.
-`--include-private` builds the full picture for local use. Helm chart
+`--include-private` builds the full picture for local use, into
+`data/dashboard-private/` rather than over the publishable build, and the page
+it makes says it is a full build at the top and in its tab title. A full build
+made before that went into `data/dashboard/` with neither, so a build into any
+other directory checks there and warns if it still holds one. Helm chart
 `appVersion` and other chart metadata stay in the published build; only image
 tags are redacted.
 
@@ -337,6 +342,9 @@ public services and this repository is public, so the policy hides nothing from
 someone who looks — it keeps a few things off an indexed page. See
 [issue #7](https://github.com/NCATSTranslator/translator-diagram/issues/7) for
 the public/private split this anticipates.
+
+[`docs/security.md`](docs/security.md) collects what the page publishes, what it
+withholds, and the security questions still open.
 
 Release lists and repository metadata come from the GitHub API, which allows
 60 calls an hour to an unauthenticated address. A full sync spends about 46,
@@ -559,20 +567,24 @@ translator-diagram/
 │   └── AGENTS.md           # Agent notes for this directory
 ├── config/
 │   └── privacy.yaml        # What a published build leaves out
-├── docs/                   # The design, the metadata case and its research
+├── docs/                   # The design, the metadata case and its research,
+│                           # and security.md: what the page may publish
 ├── tests/                  # One test file per module
 ├── tools/                  # replay_sync.py: sync() offline, from a recorded cache;
 │                           # make_favicon.py: renders web/favicon.ico
 ├── .github/workflows/      # ci.yml (tests and lints), pages.yml (build + deploy)
+├── .github/dependabot.yml  # Weekly updates to the action pins and uv.lock
 ├── pyproject.toml          # uv/hatchling project metadata and dependencies
 ├── uv.lock                 # Pinned dependency versions
 ├── env.default             # Template for .env: the sheet ID, a GitHub token
 ├── FUTURE.md               # Ideas with their costs worked out
 ├── CONTRIBUTING.md         # How to work here: checks, conventions
+├── SECURITY.md             # How to report a vulnerability
 ├── AGENTS.md               # What only an agent needs, and where the rest is
 └── data/                   # Gitignored — every input and output goes here
     ├── sync/               # Cached upstream responses + manifest.json
     ├── dashboard/          # index.html and overview.json
+    ├── dashboard-private/  # The same, from --include-private: not to publish
     ├── components.csv      # Downloaded from the Google Sheet
     └── diagram.png         # Rendered diagram (plus .dot, .json, .svg, .pdf)
 ```
