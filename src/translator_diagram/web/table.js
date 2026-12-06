@@ -249,15 +249,14 @@
      is a public one, the muted style otherwise. The chart names and what the
      word means are in the tooltip (TD.helm.status).
 
-     drop-md, not drop-sm like SmartAPI: shown together between 1150px and
-     1400px the two pushed the table to 1225px and overflowed the window
-     (`tools/shoot.py --measure`). The `no-helm` view still works where the
-     column is hidden. */
+     drop-lg, the first column to go: at drop-sm or drop-md it overflowed the
+     window once rows were open (web/AGENTS.md has the measurements). The
+     `no-helm` view still works where the column is hidden. */
   function helmCell(row) {
     const status = TD.helm.status(row);
     // `why` on a word that is not a link, as the SmartAPI column does.
     const word = link(status.href, esc(status.word), status.href ? "" : "why");
-    return `<td class="helm drop-md" data-tip="helm" data-id="${esc(row.id)}">${word}</td>`;
+    return `<td class="helm drop-lg" data-tip="helm" data-id="${esc(row.id)}">${word}</td>`;
   }
 
   /* The name on the first line and, under it, the summary; the id joins the
@@ -315,7 +314,7 @@
       hint: "Sort by what needs a look in the SmartAPI registration, problems first",
     },
     {
-      key: "helm", label: "Helm chart", drop: "drop-md", cell: helmCell,
+      key: "helm", label: "Helm chart", drop: "drop-lg", cell: helmCell,
       // The state is the tier, gaps first; the name orders each band.
       rank: (row) => TD.helm.status(row).rank,
       band: (row) => TD.helm.status(row).group,

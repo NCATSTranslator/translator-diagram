@@ -276,10 +276,19 @@ versions alone. It replaced a "Drift only" toggle rather than joining it: two
 controls that select the same rows cannot be told apart by a reader. The last
 four are the complements of the sync panel's shares, which link to them.
 
-**The Helm chart column is `drop-md`, not `drop-sm` like SmartAPI.** Shown
-together between 1150px and 1400px, the two widened the table to 1225px and
-it overflowed the window (`tools/shoot.py --measure`, 1160–1280px). So it
-hides with Repository instead. `no-helm` still filters at any width. Its
+**The Helm chart column is `drop-lg`, the only column that is.** It hides
+at 1520px and below, and it is the first column to go. It was tried at two
+other breakpoints first:
+
+- `drop-sm`, like SmartAPI. The two together overflowed the collapsed
+  table at 1160–1280px (`tools/shoot.py --measure`).
+- `drop-md`, with Repository. That passed `--measure`, which measures with
+  every row collapsed. But an open row widens Repository (release chips)
+  and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
+  with every third row open.
+
+Measure a new column with rows open as well as collapsed: `?expand=` with
+every id, and with every third one. `no-helm` still filters at any width. Its
 `not known` is the muted `why` style, with no dot or warning colour: it is
 something the page has not been told, not a fault.
 

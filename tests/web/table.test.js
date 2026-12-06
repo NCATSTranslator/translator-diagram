@@ -100,10 +100,10 @@ test("the Helm cell links a public chart and mutes everything else", () => {
   const charted = { ...ROWS[0], chart_names: ["shepherd"],
     helm_charts: [{ chart: "shepherd", source_url: url }] };
   assert.match(table.bodyHtml([charted]),
-    /<td class="helm drop-md" data-tip="helm" data-id="ars"><a href="https:\/\/github\.com\/helxplatform\/translator-devops\/tree\/develop\/helm\/shepherd"[^>]*>translator-devops<\/a><\/td>/);
+    /<td class="helm drop-lg" data-tip="helm" data-id="ars"><a href="https:\/\/github\.com\/helxplatform\/translator-devops\/tree\/develop\/helm\/shepherd"[^>]*>translator-devops<\/a><\/td>/);
   // Not known is a muted word, not a link or a warning.
   assert.match(table.bodyHtml([ROWS[1]]),
-    /<td class="helm drop-md" data-tip="helm" data-id="arax"><span class="why">not known<\/span><\/td>/);
+    /<td class="helm drop-lg" data-tip="helm" data-id="arax"><span class="why">not known<\/span><\/td>/);
 });
 
 test("the Helm tooltip names every chart and says what the word means", () => {
