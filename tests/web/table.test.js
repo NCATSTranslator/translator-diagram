@@ -94,6 +94,28 @@ test("the Helm column sorts the unknown first in both directions", () => {
   }
 });
 
+test("the Helm cell links a public chart and mutes everything else", () => {
+  reset();
+  const url = "https://github.com/helxplatform/translator-devops/tree/develop/helm/shepherd";
+  const charted = { ...ROWS[0], chart_names: ["shepherd"],
+    helm_charts: [{ chart: "shepherd", source_url: url }] };
+  assert.match(table.bodyHtml([charted]),
+    /<td class="helm drop-md" data-tip="helm" data-id="ars"><a href="https:\/\/github\.com\/helxplatform\/translator-devops\/tree\/develop\/helm\/shepherd"[^>]*>translator-devops<\/a><\/td>/);
+  // Not known is a muted word, not a link or a warning.
+  assert.match(table.bodyHtml([ROWS[1]]),
+    /<td class="helm drop-md" data-tip="helm" data-id="arax"><span class="why">not known<\/span><\/td>/);
+});
+
+test("the Helm tooltip names every chart and says what the word means", () => {
+  TD.boot({ rows: [{ ...ROWS[0], chart_names: ["web", "loader"] }, ROWS[1]], environments: ["ci", "prod"] });
+  const tip = (id) => table.tipHtml({ dataset: { tip: "helm", id } });
+  assert.match(tip("ars"), /Public chart in translator-devops/);
+  assert.match(tip("ars"), /<dt>charts<\/dt><dd>web, loader<\/dd>/);
+  assert.match(tip("arax"), /No public Helm chart known/);
+  assert.doesNotMatch(tip("arax"), /<dl>/);
+  assert.equal(tip("nobody"), "");
+});
+
 test("a header click cycles preferred direction, the other, then home", () => {
   reset();
   const owner = table.COLUMNS.find((column) => column.key === "owner");
