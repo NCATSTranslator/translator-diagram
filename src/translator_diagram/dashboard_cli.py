@@ -20,7 +20,7 @@ from .dashboard import build_payload, write_dashboard
 from .files import manifest_path
 from .privacy import load_policy
 from .privacy import verify as verify_policy
-from .sync import DEFAULT_MAX_AGE, DEFAULT_WORKERS, sync
+from .sync import DEFAULT_MAX_AGE, DEFAULT_WORKERS, chart_reviews, sync
 from .synced_data import SyncedData
 
 DEFAULT_COMPONENTS = Path("catalog/components")
@@ -79,6 +79,16 @@ def sync_main(components_dir, output_dir, max_age, force, workers):
     if env_file := find_dotenv(usecwd=True):
         load_dotenv(env_file)
     components = _load(components_dir)
+    # Beside the component files, as it is in the checkout. Read before any
+    # fetching, so a missing file fails in a second rather than after the run:
+    # without it every unclaimed devops chart would be reported as unreviewed.
+    unknown_path = components_dir.parent / "unknown.yaml"
+    reviews = chart_reviews(unknown_path)
+    if reviews is None:
+        raise click.ClickException(
+            f"{unknown_path} is missing or is not YAML. sync-components reads its "
+            f"helm_charts: section to tell the charts already reviewed from new ones."
+        )
     click.echo(f"Following the pointers in {len(components)} component files ...")
     report = sync(
         components,
@@ -86,6 +96,7 @@ def sync_main(components_dir, output_dir, max_age, force, workers):
         max_age=0 if force else max_age,
         workers=workers,
         echo=click.echo,
+        reviews=reviews,
     )
     counts = report.to_dict()["counts"]
     click.echo(

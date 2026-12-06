@@ -44,6 +44,9 @@ def workspace(tmp_path):
     # owner-colors.csv lives only in catalog/, so a workspace without one
     # has no colours to find -- the same as any other checkout.
     (catalog / "owner-colors.csv").write_text("owner,color\nDOGSLED,#42A5F5\n")
+    # sync-components reads which devops charts were reviewed from here.
+    (catalog / "unknown.yaml").write_text(
+        "helm_charts:\n  - name: old-chart\n    status: retired\n")
     # A checkout has one of these too, and build-dashboard now refuses to
     # guess at the row order without it.
     (catalog / "flow-steps.yaml").write_text(
@@ -236,6 +239,34 @@ class TestSyncReadsTheTokenFromDotEnv:
         # env.default's `GITHUB_TOKEN=` copied as it is: an empty value, which
         # _headers treats as no token at all.
         assert not token_seen("GITHUB_TOKEN=\n")
+
+
+def test_sync_reads_the_reviewed_charts_beside_the_components(workspace, monkeypatch):
+    seen = {}
+
+    class Report:
+        def to_dict(self):
+            return {"counts": {"succeeded": 1, "attempted": 1, "cached": 0, "failed": 0}}
+
+    def fake_sync(*args, **kwargs):
+        seen["reviews"] = kwargs.get("reviews")
+        return Report()
+
+    monkeypatch.setattr(dashboard_cli, "sync", fake_sync)
+    args = ["--components", str(workspace / "catalog" / "components"),
+            "--output-dir", str(workspace / "sync")]
+    result = CliRunner().invoke(sync_main, args)
+    assert result.exit_code == 0, result.output
+    assert seen["reviews"] == {"old-chart": "retired"}
+
+    # Without the file every unclaimed chart would read as unreviewed, so the
+    # command stops before fetching anything instead.
+    (workspace / "catalog" / "unknown.yaml").unlink()
+    seen.clear()
+    result = CliRunner().invoke(sync_main, args)
+    assert result.exit_code != 0
+    assert "unknown.yaml is missing" in result.output
+    assert not seen
 
 
 def test_a_sync_from_a_subdirectory_refuses_rather_than_writing_there(
