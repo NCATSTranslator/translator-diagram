@@ -69,6 +69,10 @@
       test: (row) => TD.ENVS.some((env) => TD.cell(row, env).flags.unregistered),
     },
     "no-smartapi": { label: "No SmartAPI record", test: (row) => !row.smartapi_record },
+    "no-helm": {
+      label: "No public Helm chart known",
+      test: (row) => TD.helm.status(row).key === "none-in-devops",
+    },
   };
   const DEFAULT_VIEW = "all";
 
@@ -241,6 +245,21 @@
       dot}<span class="sapiw">${word}</span>${lines}</span></td>`;
   }
 
+  /* Where the Helm chart lives, in one word: a link to the chart when there
+     is a public one, the muted style otherwise. The chart names and what the
+     word means are in the tooltip (TD.helm.status).
+
+     drop-md, not drop-sm like SmartAPI: shown together between 1150px and
+     1400px the two pushed the table to 1225px and overflowed the window
+     (`tools/shoot.py --measure`). The `no-helm` view still works where the
+     column is hidden. */
+  function helmCell(row) {
+    const status = TD.helm.status(row);
+    // `why` on a word that is not a link, as the SmartAPI column does.
+    const word = link(status.href, esc(status.word), status.href ? "" : "why");
+    return `<td class="helm drop-md" data-tip="helm" data-id="${esc(row.id)}">${word}</td>`;
+  }
+
   /* The name on the first line and, under it, the summary; the id joins the
      second line only when the row is open, because it is the key a link or a
      search uses rather than a thing to read down a column.
@@ -295,10 +314,22 @@
       words: ["problems first", "problems first, newest first"],
       hint: "Sort by what needs a look in the SmartAPI registration, problems first",
     },
+    {
+      key: "helm", label: "Helm chart", drop: "drop-md", cell: helmCell,
+      // The state is the tier, gaps first; the name orders each band.
+      rank: (row) => TD.helm.status(row).rank,
+      band: (row) => TD.helm.status(row).group,
+      value: (row) => row.name,
+      words: ["unknown first", "unknown first, Z to A"],
+      hint: "Sort by where the Helm chart lives, unknown first",
+    },
   ];
+  // Everything before the environment columns, which buildColumns appends
+  // to this table on every build.
+  const BASE_COLUMNS = COLUMNS.length;
 
   function buildColumns() {
-    COLUMNS.length = 4;
+    COLUMNS.length = BASE_COLUMNS;
     for (const env of TD.ENVS) {
       COLUMNS.push({
         key: `env-${env}`, label: env, env, headerCls: "env",
@@ -642,6 +673,15 @@
         failures.map((line) => `<div class="note">${esc(line)}</div>`).join("")}${
         status.failures.length > failures.length
           ? `<div class="note">and ${status.failures.length - failures.length} more</div>` : ""}`;
+    }
+    if (kind === "helm") {
+      const row = rowById(target.dataset.id);
+      if (!row) return "";
+      const status = TD.helm.status(row);
+      return `<div class="title">Helm chart · ${esc(status.group)}</div>${
+        status.names.length
+          ? `<dl><dt>${status.names.length > 1 ? "charts" : "chart"}</dt><dd>${
+            esc(status.names.join(", "))}</dd></dl>` : ""}<div class="note">${esc(status.note)}</div>`;
     }
     if (kind === "env") {
       const row = rowById(target.dataset.id);

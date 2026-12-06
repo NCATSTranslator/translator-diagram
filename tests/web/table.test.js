@@ -24,13 +24,14 @@ const { table } = TD;
 const cell = (version, extra) => ({ deployed: true, version, ...extra });
 const ROWS = [
   { id: "ars", name: "ARS", owner: "NCATS", step: 1, step_label: "Step 1", step_title: "Front door",
-    smartapi_record: { id: "abc" }, repository: "https://github.com/x/ars",
+    smartapi_record: { id: "abc" }, repository: "https://github.com/x/ars", helm_status: "recorded",
     releases_detail: [{ tag: "v1.0", url: "https://github.com/x/ars/releases/tag/v1.0", deployed: true }],
     environments: { ci: cell("1.0"), prod: cell("1.0", { reachable: false }) } },
   { id: "arax", name: "ARAX", owner: "CATRAX", step: 2, step_label: "Step 2", step_title: "ARAs",
-    smartapi_record: { id: "def" },
+    smartapi_record: { id: "def" }, helm_status: "none-in-devops",
     environments: { ci: cell("2.1", { drift: ["version"], unregistered: true }), prod: cell("2.0", { trapi: "1.5" }) } },
   { id: "ui", name: "UI", owner: "UI", step: 3, step_label: "Step 3", step_title: "Front end",
+    helm_status: "none-expected",
     environments: { prod: { deployed: true, reachable: true, reason: "no version endpoint to read", reason_key: "no-endpoint" } } },
 ];
 
@@ -71,6 +72,26 @@ test("the owner filter and the version views narrow the rows", () => {
   assert.deepEqual(table.visibleRows().map((row) => row.id), ["arax"]);
   reset({ versions: "no-smartapi" });
   assert.deepEqual(table.visibleRows().map((row) => row.id), ["ui"]);
+  // Only the gap: a component that needs no chart is not one.
+  reset({ versions: "no-helm" });
+  assert.deepEqual(table.visibleRows().map((row) => row.id), ["arax"]);
+});
+
+test("the environment columns follow every base column, the Helm one included", () => {
+  reset();
+  assert.deepEqual(table.COLUMNS.map((column) => column.key),
+    ["name", "owner", "repo", "smartapi", "helm", "env-ci", "env-prod"]);
+  // Built twice, the environments are replaced rather than appended again.
+  table.ensureColumns();
+  assert.equal(table.COLUMNS.filter((column) => column.env === "ci").length, 1);
+});
+
+test("the Helm column sorts the unknown first in both directions", () => {
+  reset();
+  const column = table.COLUMNS.find((entry) => entry.key === "helm");
+  for (const dir of ["asc", "desc"]) {
+    assert.equal(TD.sort.rows(ROWS, column, dir)[0].id, "arax", dir);
+  }
 });
 
 test("a header click cycles preferred direction, the other, then home", () => {

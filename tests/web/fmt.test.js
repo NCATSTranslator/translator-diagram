@@ -63,14 +63,15 @@ test("the figures are shares with honest denominators, each naming a view", () =
     otel_service_total: 5, otel_service_counts: { ci: 3, prod: 2 },
     rows: [
       // Registered, reachable everywhere, agreeing.
-      { id: "a", smartapi: "x", smartapi_record: { id: "x" },
+      { id: "a", smartapi: "x", smartapi_record: { id: "x" }, helm_status: "recorded",
         environments: { ci: live("1.0"), prod: live("1.0") } },
       // Unregistered in prod, prod down, versions differ; nothing probed in ci.
-      { id: "b", smartapi: "y", smartapi_record: { id: "y" },
+      { id: "b", smartapi: "y", smartapi_record: { id: "y" }, helm_status: "none-in-devops",
         environments: { ci: { deployed: true, version: "2.0", version_source: "openapi", reachable: null, drift: ["version"] },
                         prod: { deployed: true, reachable: false, unregistered: true, drift: ["version"] } } },
       // No record at all, no version anywhere.
-      { id: "c", environments: { ci: { deployed: false, reason: "no address on file" } } },
+      { id: "c", helm_status: "none-expected",
+        environments: { ci: { deployed: false, reason: "no address on file" } } },
     ],
   };
   const f = summary.figures(data);
@@ -84,6 +85,8 @@ test("the figures are shares with honest denominators, each naming a view", () =
   // 4 deployed cells on rows with a recorded id, one of them unregistered.
   assert.deepEqual(byView.unregistered, [3, 4]);
   assert.deepEqual(byView["no-smartapi"], [2, 3]);
+  // Over the rows that want a chart: c needs none, so it is in neither count.
+  assert.deepEqual(byView["no-helm"], [1, 2]);
   assert.deepEqual(byView.differ, [2, 3]);
   assert.deepEqual(f.otel, { total: 5, perEnv: [["ci", 3], ["prod", 2]] });
   assert.deepEqual(f.sources, ["3 from its API document", "1 from nowhere"]);

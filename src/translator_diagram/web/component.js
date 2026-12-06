@@ -588,19 +588,17 @@
 
   function panelHelm(row) {
     const charts = list(row.helm_charts);
-    const status = row.helm_status;
+    // With no chart, one line in the table's Helm column's own words
+    // (TD.helm.status), and neither caption below: both describe a chart.
+    if (!charts.length) {
+      const status = TD.helm.status(row);
+      return sections([muted(status.key === "recorded"
+        ? "No chart recorded for this component." : status.note)]);
+    }
+
     const parts = [caption(
       "From the chart in translator-devops: what should be deployed, not what is running.")];
-
-    if (status === "none-in-devops") {
-      parts.push(muted("No chart for this component in helxplatform/translator-devops."));
-    } else if (status === "not-devops-hosted") {
-      parts.push(muted(`Deployed from ${row.hosted_at || "elsewhere"}, not from translator-devops.`));
-    } else if (charts.length) {
-      for (const chart of charts) parts.push(chartBlock(chart));
-    } else {
-      parts.push(muted("No chart recorded for this component."));
-    }
+    for (const chart of charts) parts.push(chartBlock(chart));
 
     // The public build withholds image tags; the page has to say so, or the
     // absence reads as "this chart pins nothing".
@@ -1124,5 +1122,6 @@
   view.pickerGroups = pickerGroups;
   view.pageHtml = pageHtml;
   view.panelConnections = panelConnections;
+  view.panelHelm = panelHelm;
   view.updatedHtml = updatedHtml;
 })();
