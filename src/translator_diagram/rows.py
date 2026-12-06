@@ -45,6 +45,45 @@ RELEASES_SHOWN = 3
 # "release" in the same badge row meaning different kinds of thing.
 UPDATED_LABELS = {"release": "release", "registry": "registry"}
 
+# Kinds that are installed rather than deployed, so a missing chart is not a
+# gap. A job or a pipeline is still deployed somewhere, so it stays expected.
+NO_CHART_KINDS = frozenset({"library", "cli"})
+
+
+def helm_status(component: ComponentFile, charts: list[str]) -> str:
+    """Where this component's Helm chart lives, as far as we know.
+
+    Four answers, never a blank:
+
+    - `recorded`: a chart in helxplatform/translator-devops claims it.
+    - `none-expected`: there is nothing to chase. The file says
+      `helm_chart: null`, or the component is a library or a command-line
+      tool, which nobody deploys.
+    - `not-devops-hosted`: it runs outside ITRB (Scripps, a laptop), so
+      translator-devops would never have its chart. Where it runs, not a gap.
+    - `none-in-devops`: ITRB deploys it and no public chart is known. It may
+      be deployed from a private chart or from instructions; we do not know
+      which, and this repository records nothing about ITRB's internal
+      repositories, because only what is public belongs here. This is the
+      gap the move to one public chart repository has to close, and the
+      page's `no-helm` view lists exactly these.
+
+    A recorded chart wins over everything else: a library that does ship a
+    chart has one, and saying so is the stronger fact.
+
+    ponytail: one public home, so `recorded` means translator-devops. When
+    the consolidated chart repository exists, add a value for it (or a
+    `chart_home` key beside this one, keeping these values) and teach `sync`
+    to read both chart formats; FUTURE.md has the steps.
+    """
+    if charts:
+        return "recorded"
+    if component.helm_chart_none or component.kind in NO_CHART_KINDS:
+        return "none-expected"
+    if component.hosted_at not in (None, "ITRB"):
+        return "not-devops-hosted"
+    return "none-in-devops"
+
 
 # --- Dates, and the release a cell is running ------------------------------
 
@@ -460,18 +499,7 @@ def build_rows(
                 # reader settle it instead of the build guessing.
                 "smartapi_candidates": candidates,
                 "helm_charts": _helm_blocks(component, charts, synced),
-                # Three answers, never a blank: this chart is recorded, or
-                # translator-devops has no chart for a component ITRB deploys,
-                # or this component is not deployed from translator-devops at
-                # all. The third is not a gap in our data — it is where the
-                # component runs.
-                "helm_status": (
-                    "recorded"
-                    if charts
-                    else "not-devops-hosted"
-                    if component.hosted_at not in (None, "ITRB")
-                    else "none-in-devops"
-                ),
+                "helm_status": helm_status(component, charts),
                 "releases_detail": detail,
                 # The source repository's own description, branch and activity.
                 # `pushed_at` in it is deliberately not fed into `last_updated`:
