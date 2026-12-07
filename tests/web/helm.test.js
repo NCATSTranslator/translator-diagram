@@ -59,3 +59,12 @@ test("a value the page does not know reads as not known rather than throwing", (
   assert.equal(helm.status({}).key, "none-in-devops");
   assert.equal(helm.status({ helm_status: "somewhere-new" }).key, "none-in-devops");
 });
+
+test("a status the published build emptied reads as withheld, not as a gap", () => {
+  // privacy.apply empties helm_status to null along with the chart names.
+  const got = helm.status({ helm_status: null, chart_names: [], helm_charts: [] });
+  assert.equal(got.key, "withheld");
+  assert.equal(got.word, "withheld");
+  assert.equal(got.href, "");
+  assert.ok(got.rank > helm.status({ helm_status: "none-expected" }).rank);
+});

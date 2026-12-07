@@ -491,6 +491,13 @@
      repositories are deliberately not named, so a private chart and a
      deployment from instructions look the same here.
 
+     `withheld` is not one of the payload's values: it is a `helm_status`
+     of null, which only privacy.apply writes, when the policy withholds the
+     chart names (privacy.FIELD_COMPANIONS). Read as "not known", it would
+     list a component with a chart among the ones that have none. An absent
+     key or a value this page does not know still reads as "not known", as
+     an older payload's rows would.
+
      ponytail: one public home. When the consolidated chart repository
      exists, it is a state beside `recorded` (FUTURE.md). */
   const HELM_STATES = {
@@ -498,12 +505,14 @@
     recorded: { group: "Public chart in translator-devops" },
     "not-devops-hosted": { group: "Runs outside ITRB" },
     "none-expected": { group: "No chart needed" },
+    withheld: { group: "Withheld from this page" },
   };
   const HELM_ORDER = Object.keys(HELM_STATES);
 
   function helmStatus(given) {
     const row = given || {};
-    const key = row.helm_status in HELM_STATES ? row.helm_status : "none-in-devops";
+    const key = row.helm_status === null ? "withheld"
+      : row.helm_status in HELM_STATES ? row.helm_status : "none-in-devops";
     const names = row.chart_names || (row.helm_chart ? [row.helm_chart] : []);
     const kind = (row.recorded || {}).kind;
     let word;
@@ -522,6 +531,9 @@
       note = kind === "library" || kind === "cli"
         ? `A ${kind === "cli" ? "command-line tool" : "library"}: installed rather than deployed, so it needs no chart.`
         : "The catalog records that this component has no Helm chart.";
+    } else if (key === "withheld") {
+      word = "withheld";
+      note = "This published page withholds the Helm chart.";
     } else {
       word = "not known";
       note = "ITRB deploys this, but no public Helm chart is known. It may be deployed from a private chart or from instructions; this page cannot tell which.";

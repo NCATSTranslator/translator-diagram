@@ -323,6 +323,11 @@ name, add it there; `tests/test_privacy.py` fails until you do. The serialised
 search in `verify` cannot catch this one, since it looks for component ids and
 not for field values.
 
+Neither test catches a row field *derived* from another, which carries no
+file value of its own: `helm_status` says only `recorded`, yet that says a
+chart exists. `FIELD_COMPANIONS` lists the fields withheld along with one the
+policy names; add a derived field there when you add it.
+
 **Add a new upstream source** → a fetch in `sync.py` and a tier in the
 version-source chain in `cells.build_cell`. Order that chain by how close
 the source is to what is actually running: a live endpoint, then a manual

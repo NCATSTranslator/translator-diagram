@@ -26,7 +26,7 @@ Two consequences follow, and both are deliberate:
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,6 +70,35 @@ which is withheld whole; the first time a published component takes its version
 from a chart, it would have blanked that cell for no reason anyone could find
 in the policy. Only a field a cell actually read its value from belongs here.
 """
+
+
+FIELD_COMPANIONS = {
+    "helm_chart": ("chart_names", "helm_charts", "helm_status"),
+    "chart_names": ("helm_chart", "helm_charts", "helm_status"),
+}
+"""Row fields withheld along with a field the policy names, because they
+carry the same fact.
+
+A component's chart names are on the row three times over: `helm_chart` is
+the first of `chart_names`, and each `helm_charts` block names its chart and
+links its directory. `helm_status` names none of them, but its `recorded`
+says one exists, and the Helm column, its tooltip, the `no-helm` view and the
+sync panel's share all show that. So withholding the names withholds all
+four. The other direction does not hold: `helm_charts` alone (the detail
+blocks) or `helm_status` alone can be withheld and leave the names.
+
+An emptied `helm_status` is null, which the page shows as withheld
+(`TD.helm.status`) rather than as a chart nobody has found.
+"""
+
+
+def _with_companions(names: Iterable[str]) -> list[str]:
+    """`names`, then each one's companions, in order and without repeats."""
+    return list(dict.fromkeys(
+        companion
+        for name in names
+        for companion in (name, *FIELD_COMPANIONS.get(name, ()))
+    ))
 
 
 FIELD_RECORDED_KEYS = {
@@ -276,7 +305,11 @@ def apply(
     for row in kept:
         recorded = row.get("recorded")
         withheld_paths = _prune_ids(row, folded)
-        for name in policy.field_names:
+        for name in _with_companions(policy.field_names):
+            # A companion is emptied only where the row has it: a hand-built
+            # row without one should not gain the key.
+            if name not in row and name not in policy.field_names:
+                continue
             row[name] = _emptied(row.get(name))
             for mapping, key, path in _recorded_slots(recorded, name):
                 withheld_paths.extend(_withhold(mapping, key, path))

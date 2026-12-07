@@ -425,6 +425,45 @@ class TestApply:
         assert report.mentions == 0
 
 
+class TestWithholdingTheChartNames:
+    """`helm_chart` and `chart_names` carry the same names as `helm_charts`,
+    and `helm_status` says whether there is one at all."""
+
+    def _row(self, tmp_path):
+        probes = _Probes(tmp_path)
+        probes.chart_index(["chart-zz13"])
+        probes.chart("chart-zz13", chart="name: chart-zz13\nversion: 1.0.0\n")
+        component = parse_component({
+            "id": "svc", "name": "svc", "owner": "X",
+            "identifiers": {"helm_chart": "chart-zz13"},
+        })
+        row = build_rows([component], probes.build(counts={}))[0]
+        assert row["helm_status"] == "recorded" and row["helm_charts"]
+        return row
+
+    @pytest.mark.parametrize("field", ["helm_chart", "chart_names"])
+    def test_withholding_the_names_withholds_that_there_is_one(self, tmp_path, field):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=[field]))
+        row = kept[0]
+        assert row["helm_chart"] is None
+        assert row["chart_names"] == [] and row["helm_charts"] == []
+        # Left as `recorded`, the Helm column would still say translator-devops.
+        assert row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_detail_blocks_keeps_the_names(self, tmp_path):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_charts"]))
+        row = kept[0]
+        assert row["helm_charts"] == []
+        assert row["chart_names"] == ["chart-zz13"]
+        assert row["helm_status"] == "recorded"
+
+    def test_a_row_without_a_companion_does_not_gain_it(self):
+        kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
+                        _policy(fields=["helm_chart"]))
+        assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
+
+
 class TestThePolicyMustStillMatchTheData:
     """The failure this module exists to avoid is withholding nothing.
 
