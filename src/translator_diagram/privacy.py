@@ -72,7 +72,7 @@ in the policy. Only a field a cell actually read its value from belongs here.
 """
 
 
-FIELD_COMPANIONS = {
+ALSO_WITHHELD = {
     "helm_chart": ("chart_names", "helm_charts", "helm_status"),
     "chart_names": ("helm_chart", "helm_charts", "helm_status"),
 }
@@ -105,12 +105,13 @@ carries no value of the file's, only a conclusion drawn from one.
 """
 
 
-def _with_companions(names: Iterable[str]) -> list[str]:
-    """`names`, then each one's companions, in order and without repeats."""
+def _withheld_fields(names: Iterable[str]) -> list[str]:
+    """Every row field withheld when the policy names `names`: each name, then
+    what `ALSO_WITHHELD` adds for it, in order and without repeats."""
     return list(dict.fromkeys(
-        companion
+        field
         for name in names
-        for companion in (name, *FIELD_COMPANIONS.get(name, ()))
+        for field in (name, *ALSO_WITHHELD.get(name, ()))
     ))
 
 
@@ -318,9 +319,9 @@ def apply(
     for row in kept:
         recorded = row.get("recorded")
         withheld_paths = _prune_ids(row, folded)
-        for name in _with_companions(policy.field_names):
-            # A companion is emptied only where the row has it: a hand-built
-            # row without one should not gain the key.
+        for name in _withheld_fields(policy.field_names):
+            # A field ALSO_WITHHELD adds is emptied only where the row has it:
+            # a hand-built row without one should not gain the key.
             if name not in row and name not in policy.field_names:
                 continue
             row[name] = _emptied(row.get(name))

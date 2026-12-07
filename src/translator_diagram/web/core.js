@@ -493,7 +493,7 @@
 
      `withheld` is not one of the payload's values: it is a `helm_status`
      of null, which only privacy.apply writes, when the policy withholds the
-     chart names (privacy.FIELD_COMPANIONS). Read as "not known", it would
+     chart names (privacy.ALSO_WITHHELD). Read as "not known", it would
      list a component with a chart among the ones that have none. An absent
      key or a value this page does not know still reads as "not known", as
      an older payload's rows would.

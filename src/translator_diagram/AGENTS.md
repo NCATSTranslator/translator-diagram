@@ -325,7 +325,7 @@ not for field values.
 
 Neither test catches a row field *derived* from another, which carries no
 file value of its own: `helm_status` says only `recorded`, yet that says a
-chart exists. `FIELD_COMPANIONS` lists the fields withheld along with one the
+chart exists. `ALSO_WITHHELD` lists the fields withheld along with one the
 policy names; add a derived field there when you add it.
 
 **Add a new upstream source** → a fetch in `sync.py` and a tier in the

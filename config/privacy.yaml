@@ -38,7 +38,7 @@ components:
 # all: naming `helm_chart` or `chart_names` empties both, and `helm_charts`
 # and `helm_status` too, since the chart's name, or just that one exists,
 # would otherwise still be on the page. Name only the field you mean; the full list
-# is FIELD_COMPANIONS in src/translator_diagram/privacy.py.
+# is ALSO_WITHHELD in src/translator_diagram/privacy.py.
 fields:
   - name: helm_images
     reason: >-

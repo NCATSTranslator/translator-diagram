@@ -458,7 +458,7 @@ class TestWithholdingTheChartNames:
         assert row["chart_names"] == ["chart-zz13"]
         assert row["helm_status"] == "recorded"
 
-    def test_a_row_without_a_companion_does_not_gain_it(self):
+    def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
         kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
                         _policy(fields=["helm_chart"]))
         assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
