@@ -591,7 +591,9 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"do not relax the policy."
         )
     for row in payload.get("rows", []):
-        for name in policy.field_names:
+        # What ALSO_WITHHELD adds too, so a change that sets one of those
+        # fields again after `apply` fails here rather than publishing it.
+        for name in _withheld_fields(policy.field_names):
             if row.get(name):
                 raise click.ClickException(
                     f"Withheld field `{name}` is still set on row "

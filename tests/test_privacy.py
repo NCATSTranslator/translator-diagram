@@ -684,6 +684,13 @@ class TestVerify:
         with pytest.raises(click.ClickException, match="still set on row"):
             verify(payload, _policy(fields=["helm_version"]))
 
+    def test_a_field_also_withheld_that_survived_is_caught(self):
+        # The policy names helm_chart; helm_status goes with it, and a
+        # `recorded` left behind would still put the chart on the page.
+        payload = {"rows": [{"id": "keep", "helm_chart": None, "helm_status": "recorded"}]}
+        with pytest.raises(click.ClickException, match="`helm_status` is still set"):
+            verify(payload, _policy(fields=["helm_chart"]))
+
     def test_an_environment_field_that_survived_is_caught(self):
         payload = {
             "rows": [{"id": "keep", "environments": {"ci": {"uptime": "pass"}}}]
