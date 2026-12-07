@@ -76,19 +76,32 @@ FIELD_COMPANIONS = {
     "helm_chart": ("chart_names", "helm_charts", "helm_status"),
     "chart_names": ("helm_chart", "helm_charts", "helm_status"),
 }
-"""Row fields withheld along with a field the policy names, because they
-carry the same fact.
+"""Fields withheld together: read each entry as "withholding the key also
+withholds every field in its value".
 
-A component's chart names are on the row three times over: `helm_chart` is
-the first of `chart_names`, and each `helm_charts` block names its chart and
-links its directory. `helm_status` names none of them, but its `recorded`
-says one exists, and the Helm column, its tooltip, the `no-helm` view and the
-sync panel's share all show that. So withholding the names withholds all
-four. The other direction does not hold: `helm_charts` alone (the detail
-blocks) or `helm_status` alone can be withheld and leave the names.
+So `- name: helm_chart` under `fields:` in `config/privacy.yaml` empties
+`helm_chart`, and then `chart_names`, `helm_charts` and `helm_status` as
+well, on every kept row and, where the component file says the same thing,
+in the row's `recorded` copy of it. The policy file still lists only
+`helm_chart`, and so does the page's note on what was withheld
+(`Report.fields`).
 
+Why these: a component's chart names are on the row three times over.
+`helm_chart` is the first of `chart_names`, and each `helm_charts` block
+names its chart and links its directory. `helm_status` names none of them,
+but its `recorded` says a chart exists, and the Helm column, its tooltip, the
+`no-helm` view and the sync panel's share all show that. Withholding one of
+the names and leaving the rest would publish the fact the policy withheld.
 An emptied `helm_status` is null, which the page shows as withheld
 (`TD.helm.status`) rather than as a chart nobody has found.
+
+It goes one way only. `helm_charts` (the detail blocks) and `helm_status`
+are not keys here, so either can be withheld alone and leave the names.
+
+Add an entry for a new row field that repeats another field, or is computed
+from one. `tests/test_privacy.py` catches a file value left behind by looking
+for the value itself, so it cannot catch a field like `helm_status`, which
+carries no value of the file's, only a conclusion drawn from one.
 """
 
 
