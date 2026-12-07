@@ -539,3 +539,51 @@ class TestTheMetadataBlock:
         # Different from a record whose fields are blank, and the Component view says
         # so: "not registered" is a finding the page already counts.
         assert build_rows([_comp("svc")], synced)[0]["smartapi_record"] is None
+
+
+class TestHelmStatus:
+    """Four answers, never a blank."""
+
+    def _row(self, synced, **kwargs):
+        return build_rows([_comp("svc", **kwargs)], synced)[0]
+
+    def test_a_recorded_chart(self, synced):
+        row = self._row(synced, identifiers={"helm_chart": "my-chart"})
+        assert row["helm_status"] == "recorded"
+
+    def test_itrb_with_no_chart_in_devops(self, synced):
+        # 13 ITRB-hosted components have no chart in translator-devops. That is
+        # a gap in what we know, and saying so is the point.
+        assert self._row(synced, hosted_at="ITRB")["helm_status"] == "none-in-devops"
+        assert self._row(synced)["helm_status"] == "none-in-devops"
+
+    def test_hosted_somewhere_else_entirely(self, synced):
+        # dogpark-ranger runs at Scripps. Not a gap in our data — it is where
+        # the component runs, and translator-devops would never have a chart.
+        row = self._row(synced, hosted_at="Scripps")
+        assert row["helm_status"] == "not-devops-hosted"
+
+    def test_recorded_as_none(self, synced):
+        # `helm_chart: null` is "checked, there is none": nothing to chase, so
+        # it must not land among the components whose chart is unknown.
+        row = self._row(synced, hosted_at="ITRB", identifiers={"helm_chart": None})
+        assert row["helm_status"] == "none-expected"
+
+    def test_a_library_needs_no_chart(self, synced):
+        # translator-sdk and the toolkit are installed, not deployed.
+        for kind in ("library", "cli"):
+            assert self._row(synced, kind=kind)["helm_status"] == "none-expected"
+
+    def test_a_deployed_kind_still_expects_one(self, synced):
+        # A job or a pipeline runs somewhere, so a missing chart is a gap.
+        for kind in ("job", "pipeline", "service", None):
+            assert self._row(synced, kind=kind)["helm_status"] == "none-in-devops"
+
+    def test_a_recorded_chart_wins(self, synced):
+        row = self._row(synced, kind="library", hosted_at="Local",
+                        identifiers={"helm_chart": "sdk-docs"})
+        assert row["helm_status"] == "recorded"
+
+    def test_absent_is_not_none(self, synced):
+        # Only an explicit null says "checked"; an absent key says nobody looked.
+        assert self._row(synced, identifiers={})["helm_status"] == "none-in-devops"
