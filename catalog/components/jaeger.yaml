@@ -19,10 +19,17 @@ third_party:
   url: https://www.jaegertracing.io/
 refactor_status: Continues into Refactor
 layer: Shared services
+kind: service
 hosted_at: ITRB
 
 identifiers:
-  helm_chart: jaeger
+  # jaeger_v2 is the successor chart (Jaeger v2 with an OpenSearch backend),
+  # added to translator-devops in November 2026 for the same ITRB
+  # environments. Claimed here so it is withheld with this component: an
+  # unclaimed chart is listed by name, and `jaeger_v2` names `jaeger`.
+  helm_chart:
+    - jaeger
+    - jaeger_v2
 
 itrb:
   app: jaeger
@@ -46,6 +53,9 @@ repositories:
     role: related
     visibility: public
   - url: https://github.com/helxplatform/translator-devops/tree/develop/helm/jaeger
+    role: helm-chart
+    visibility: public
+  - url: https://github.com/helxplatform/translator-devops/tree/develop/helm/jaeger_v2
     role: helm-chart
     visibility: public
 

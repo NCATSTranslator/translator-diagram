@@ -63,7 +63,7 @@ test("our own code has no third-party text", () => {
 const VIEW_TD = globalThis.TD;
 const {
   catalogNeighbours, catalogUrls, deployedIn, docLabel, fieldState, pageHtml, pickerGroups,
-  panelConnections, recordedSection, schemaFields, updatedHtml,
+  panelConnections, panelHelm, recordedSection, schemaFields, updatedHtml,
 } = VIEW_TD.component;
 const SCHEMA = JSON.parse(fs.readFileSync(
   path.join(__dirname, "..", "..", "catalog", "schema", "component.schema.json"), "utf8"));
@@ -348,3 +348,27 @@ test("the Recorded section counts, marks and links", (t) => {
   assert.match(recordedSection({ id: "svc" }), /did not carry the component file/);
 });
 
+
+test("the Helm tab without a chart says why in the column's words, and claims no chart", (t) => {
+  const saved = VIEW_TD.DATA;
+  t.after(() => { VIEW_TD.DATA = saved; });
+  VIEW_TD.boot({ rows: [], environments: ["ci"], redacted: { fields: ["helm_images"] } });
+  const unknown = panelHelm({ id: "svc", helm_status: "none-in-devops" });
+  assert.match(unknown, /no public Helm chart is known/);
+  // Both captions describe a chart, so neither belongs on a row without one.
+  assert.doesNotMatch(unknown, /From the chart in translator-devops/);
+  assert.doesNotMatch(unknown, /image tags are withheld/);
+  const library = panelHelm({ id: "sdk", helm_status: "none-expected", recorded: { kind: "library" } });
+  assert.match(library, /needs no chart/);
+  const charted = panelHelm({ id: "svc", helm_status: "recorded",
+    helm_charts: [{ chart: "svc", source_url: "https://github.com/helxplatform/translator-devops" }] });
+  assert.match(charted, /From the chart in translator-devops/);
+  assert.match(charted, /image tags are withheld/);
+  // A chart the file records and the sync could not read: the panel says
+  // what the column's tooltip says, not that there is no chart.
+  const unread = panelHelm({ id: "svc", helm_status: "recorded", chart_names: ["typo-chart"],
+    helm_charts: [] });
+  assert.match(unread, /the last sync could not read it/);
+  assert.doesNotMatch(unread, /No chart recorded/);
+  assert.doesNotMatch(unread, /From the chart in translator-devops/);
+});

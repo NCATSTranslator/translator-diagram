@@ -303,6 +303,9 @@ class TestApply:
             "summary": "Summary-zz03",
             "description": "Description-zz04",
             "component_type": "KP",
+            # An enum, like component_type, so it cannot carry a marker. No
+            # row field reads it yet; one that does needs a marked check.
+            "kind": "service",
             "third_party": {"software": "Software-zz05", "url": "https://zz06.example/"},
             "refactor_status": "Status-zz07",
             "layer": "Layer-zz08",
@@ -510,6 +513,53 @@ class TestApply:
         kept, report = apply(rows, _policy(components=["ars"]))
         assert kept[0]["notes"] == "Two parsers and a guide."
         assert report.mentions == 0
+
+
+class TestWithholdingTheChartNames:
+    """`helm_chart` and `chart_names` carry the same names as `helm_charts`,
+    and `helm_status` says whether there is one at all."""
+
+    def _row(self, tmp_path):
+        probes = _Probes(tmp_path)
+        probes.chart_index(["chart-zz13"])
+        probes.chart("chart-zz13", chart="name: chart-zz13\nversion: 1.0.0\n")
+        component = parse_component({
+            "id": "svc", "name": "svc", "owner": "X",
+            "identifiers": {"helm_chart": "chart-zz13"},
+        })
+        row = build_rows([component], probes.build(counts={}))[0]
+        assert row["helm_status"] == "recorded" and row["helm_charts"]
+        return row
+
+    @pytest.mark.parametrize("field", ["helm_chart", "chart_names"])
+    def test_withholding_the_names_withholds_that_there_is_one(self, tmp_path, field):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=[field]))
+        row = kept[0]
+        assert row["helm_chart"] is None
+        assert row["chart_names"] == [] and row["helm_charts"] == []
+        # Left as `recorded`, the Helm column would still say translator-devops.
+        assert row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_detail_blocks_withholds_the_names(self, tmp_path):
+        # Each block names its chart, and the copy of the component file on
+        # the row already loses `helm_chart` here, so the table must too.
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_charts"]))
+        row = kept[0]
+        assert row["helm_charts"] == [] and row["chart_names"] == []
+        assert row["helm_chart"] is None and row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_status_alone_keeps_the_names(self, tmp_path):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_status"]))
+        row = kept[0]
+        assert row["helm_status"] is None
+        assert row["chart_names"] == ["chart-zz13"]
+
+    def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
+        kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
+                        _policy(fields=["helm_chart"]))
+        assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
 
 
 class TestThePolicyMustStillMatchTheData:
@@ -731,6 +781,13 @@ class TestVerify:
         payload = {"rows": [{"id": "keep", "helm_version": "0.1.0"}]}
         with pytest.raises(click.ClickException, match="still set on row"):
             verify(payload, _policy(fields=["helm_version"]))
+
+    def test_a_field_also_withheld_that_survived_is_caught(self):
+        # The policy names helm_chart; helm_status goes with it, and a
+        # `recorded` left behind would still put the chart on the page.
+        payload = {"rows": [{"id": "keep", "helm_chart": None, "helm_status": "recorded"}]}
+        with pytest.raises(click.ClickException, match="`helm_status` is still set"):
+            verify(payload, _policy(fields=["helm_chart"]))
 
     def test_an_environment_field_that_survived_is_caught(self):
         payload = {

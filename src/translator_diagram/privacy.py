@@ -26,7 +26,7 @@ Two consequences follow, and both are deliberate:
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,6 +70,53 @@ which is withheld whole; the first time a published component takes its version
 from a chart, it would have blanked that cell for no reason anyone could find
 in the policy. Only a field a cell actually read its value from belongs here.
 """
+
+
+ALSO_WITHHELD = {
+    "helm_chart": ("chart_names", "helm_charts", "helm_status"),
+    "chart_names": ("helm_chart", "helm_charts", "helm_status"),
+}
+"""Fields withheld together: read each entry as "withholding the key also
+withholds every field in its value".
+
+So `- name: helm_chart` under `fields:` in `config/privacy.yaml` empties
+`helm_chart`, and then `chart_names`, `helm_charts` and `helm_status` as
+well, on every kept row and, where the component file says the same thing,
+in the row's `recorded` copy of it. The policy file still lists only
+`helm_chart`, and so does the page's note on what was withheld
+(`Report.fields`).
+
+Why these: a component's chart names are on the row three times over.
+`helm_chart` is the first of `chart_names`, and each `helm_charts` block
+names its chart and links its directory. `helm_status` names none of them,
+but its `recorded` says a chart exists, and the Helm column, its tooltip, the
+`no-helm` view and the sync panel's share all show that. Withholding one of
+the names and leaving the rest would publish the fact the policy withheld.
+An emptied `helm_status` is null, which the page shows as withheld
+(`TD.helm.status`) rather than as a chart nobody has found.
+
+`helm_status` is not a key here, so it can be withheld alone and leave the
+names. `helm_charts` (the detail blocks) cannot: it reads the same file key
+as the names, so `_row_fields_saying` withholds all three together, and
+`_row_fields_withheld_with` then adds `helm_status` through the entries above.
+That matches the `recorded` copy, where withholding `helm_charts` empties
+the file's `helm_chart`, which is the names.
+
+Add an entry for a new row field that repeats another field, or is computed
+from one. `tests/test_privacy.py` catches a file value left behind by looking
+for the value itself, so it cannot catch a field like `helm_status`, which
+carries no value of the file's, only a conclusion drawn from one.
+"""
+
+
+def _withheld_fields(names: Iterable[str]) -> list[str]:
+    """Every row field withheld when the policy names `names`: each name, then
+    what `ALSO_WITHHELD` adds for it, in order and without repeats."""
+    return list(dict.fromkeys(
+        field
+        for name in names
+        for field in (name, *ALSO_WITHHELD.get(name, ()))
+    ))
 
 
 FIELD_RECORDED_KEYS = {
@@ -288,9 +335,13 @@ def apply(
         recorded = row.get("recorded")
         withheld_paths = _prune_ids(row, folded)
         quoted: set[str] = set()
-        for name in policy.field_names:
-            for field in _row_fields_saying(name):
-                if field == name or field in row:
+        for name in _withheld_fields(policy.field_names):
+            for field in _row_fields_withheld_with(name):
+                # A field only implied by the one the policy names, through
+                # ALSO_WITHHELD or by reading the same file key, is emptied
+                # only where the row has it: a hand-built row without one
+                # should not gain the key.
+                if field in row or field in policy.field_names:
                     quoted |= _texts(row.get(field))
                     row[field] = _emptied(row.get(field))
             for mapping, key, path in _recorded_slots(recorded, name):
@@ -332,6 +383,14 @@ def _cell_keys_for(cell: dict[str, Any], name: str) -> list[str]:
     a cell is spelled this way, so the rule is the prefix rather than a list a
     new data axis would be missing from."""
     return [key for key in cell if key == name or key.startswith(f"{name}_")]
+
+
+def _row_fields_withheld_with(name: str) -> list[str]:
+    """Every row field emptied along with row field `name`: those reading the
+    same file key, then what `ALSO_WITHHELD` adds for any of them. Sorted, so
+    `verify` names the same field on every run."""
+    fields = _row_fields_saying(name)
+    return sorted(fields | {extra for field in fields for extra in ALSO_WITHHELD.get(field, ())})
 
 
 def _texts(value: Any) -> set[str]:
@@ -613,8 +672,10 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"do not relax the policy."
         )
     for row in payload.get("rows", []):
-        for name in policy.field_names:
-            for field in _row_fields_saying(name):
+        # What ALSO_WITHHELD adds too, so a change that sets one of those
+        # fields again after `apply` fails here rather than publishing it.
+        for name in _withheld_fields(policy.field_names):
+            for field in _row_fields_withheld_with(name):
                 if row.get(field):
                     raise click.ClickException(
                         f"Withheld field `{field}` is still set on row "

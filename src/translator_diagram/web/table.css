@@ -262,9 +262,11 @@ tbody tr.row:hover .openpage, tbody tr.row.open .openpage, .openpage:focus-visib
 tbody tr.row.open .cid { display: inline; }
 tbody tr.row.open .csub { white-space: normal; }
 
-/* --- Repository and SmartAPI cells ---------------------------------------- */
+/* --- Repository, SmartAPI and Helm cells ---------------------------------------- */
 
-td.repo a, td.sapi a { text-decoration: underline; text-underline-offset: 2px; }
+td.repo a, td.sapi a, td.helm a { text-decoration: underline; text-underline-offset: 2px; }
+/* One word, never broken at its hyphen into "translator-" and "devops". */
+td.helm a { white-space: nowrap; }
 /* The release chips, under the repository they came from, once the row is
    open. Always in the markup: opening a row inserts its detail rows and
    nothing else, so the cell cannot be re-rendered then. */
