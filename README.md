@@ -272,7 +272,9 @@ ones nobody has reviewed: a chart that is not listed there yet, or one still
 entry whose chart has left translator-devops is named so it can be retired.
 Most of those charts are old, so the page shows none of them;
 [`catalog/README.md`](catalog/README.md#unknownyaml) says how to record a
-review.
+review. The other way round, a chart a component file records that
+translator-devops does not list (a typo, or a chart removed upstream) is named
+too, and the page says it could not read that chart.
 
 It exists to test whether the metadata in `catalog/` is worth keeping. Two
 things it reports are the answer:

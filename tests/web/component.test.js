@@ -347,4 +347,11 @@ test("the Helm tab without a chart says why in the column's words, and claims no
     helm_charts: [{ chart: "svc", source_url: "https://github.com/helxplatform/translator-devops" }] });
   assert.match(charted, /From the chart in translator-devops/);
   assert.match(charted, /image tags are withheld/);
+  // A chart the file records and the sync could not read: the panel says
+  // what the column's tooltip says, not that there is no chart.
+  const unread = panelHelm({ id: "svc", helm_status: "recorded", chart_names: ["typo-chart"],
+    helm_charts: [] });
+  assert.match(unread, /the last sync could not read it/);
+  assert.doesNotMatch(unread, /No chart recorded/);
+  assert.doesNotMatch(unread, /From the chart in translator-devops/);
 });

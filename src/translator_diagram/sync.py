@@ -1002,6 +1002,17 @@ def sync(
         f"Helm charts in translator-devops: {charted}; "
         f"claimed by component files: {claimed}"
     )
+    # The other direction: a chart a component file records that the index
+    # does not list, a typo or a chart removed upstream. The page says the
+    # chart could not be read; this says which, for the data PR. Not judged
+    # without an index, for the same reason as the unknown.yaml line.
+    names = _chart_names(root)
+    if names:
+        missing = [chart for chart in _claimed_charts(components) if chart not in names]
+        echo(
+            f"Helm charts recorded in component files but not in translator-devops: "
+            f"{len(missing)}" + (f" ({', '.join(missing)})" if missing else "")
+        )
     # And now the matching problem itself, answered with evidence rather than
     # guessed at. Both lines are the sync's half of the data PR they ask for:
     # a chart nothing accounts for wants an entry in unknown.yaml, and a

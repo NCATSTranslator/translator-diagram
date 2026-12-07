@@ -68,3 +68,13 @@ test("a status the published build emptied reads as withheld, not as a gap", () 
   assert.equal(got.href, "");
   assert.ok(got.rank > helm.status({ helm_status: "none-expected" }).rank);
 });
+
+test("a recorded chart the sync could not read says so, and links nowhere", () => {
+  // A typo, or a chart removed upstream: helm_status is still `recorded`,
+  // because the file says so, but there is no block to vouch for it.
+  const got = helm.status({ helm_status: "recorded", chart_names: ["typo-chart"], helm_charts: [] });
+  assert.equal(got.key, "recorded");
+  assert.equal(got.href, "");
+  assert.match(got.note, /could not read it/);
+  assert.doesNotMatch(got.note, /^A public chart/);
+});

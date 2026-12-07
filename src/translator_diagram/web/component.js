@@ -588,13 +588,11 @@
 
   function panelHelm(row) {
     const charts = list(row.helm_charts);
-    // With no chart, one line in the table's Helm column's own words
+    // With no chart to show, one line in the table's Helm column's own words
     // (TD.helm.status), and neither caption below: both describe a chart.
-    if (!charts.length) {
-      const status = TD.helm.status(row);
-      return sections([muted(status.key === "recorded"
-        ? "No chart recorded for this component." : status.note)]);
-    }
+    // That includes a chart the file records and the sync could not read,
+    // which the column calls exactly that.
+    if (!charts.length) return sections([muted(TD.helm.status(row).note)]);
 
     const parts = [caption(
       "From the chart in translator-devops: what should be deployed, not what is running.")];

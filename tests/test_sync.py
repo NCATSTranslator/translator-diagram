@@ -463,6 +463,33 @@ class TestTheChartSummary:
         )
 
 
+class TestRecordedChartsMissingUpstream:
+    """A component file naming a chart the index does not list."""
+
+    def _sync(self, tmp_path, charts):
+        lines: list[str] = []
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+            DEVOPS_HELM_INDEX: (200, json.dumps(
+                [{"name": chart, "type": "dir"} for chart in charts]).encode()),
+        })
+        sync([_comp("svc", identifiers={"helm_chart": "shepherd"}),
+              _comp("typo", identifiers={"helm_chart": "shepherdd"})],
+             tmp_path, fetcher=fetcher, max_age=0, echo=lines.append)
+        prefix = "Helm charts recorded in component files but not in translator-devops"
+        return [line for line in lines if line.startswith(prefix)]
+
+    def test_it_names_them(self, tmp_path):
+        assert self._sync(tmp_path, ("shepherd",)) == [(
+            "Helm charts recorded in component files but not in "
+            "translator-devops: 1 (shepherdd)"
+        )]
+
+    def test_no_index_judges_nothing_missing(self, tmp_path):
+        # A failed index fetch would otherwise name every recorded chart.
+        assert self._sync(tmp_path, ()) == []
+
+
 class TestTheMatchingSummary:
     """The two lines a data PR is written from."""
 

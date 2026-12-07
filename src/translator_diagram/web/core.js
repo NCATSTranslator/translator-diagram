@@ -520,8 +520,15 @@
     let url = "";
     if (key === "recorded") {
       word = "translator-devops";
-      note = "A public chart in helxplatform/translator-devops: what should be deployed, not proof that it is.";
-      url = ((row.helm_charts || [])[0] || {}).source_url || "";
+      // `helm_status` says what the component file records; `helm_charts`
+      // holds only the charts the last sync could read. A name with no block
+      // is a typo, a chart gone from translator-devops or a failed fetch, and
+      // the cell says so rather than vouching for a chart nobody has seen.
+      const chart = (row.helm_charts || [])[0];
+      note = chart
+        ? "A public chart in helxplatform/translator-devops: what should be deployed, not proof that it is."
+        : "Recorded as a chart in helxplatform/translator-devops, but the last sync could not read it: the name may be wrong, the chart may have left translator-devops, or the fetch failed.";
+      url = (chart || {}).source_url || "";
     } else if (key === "not-devops-hosted") {
       const where = row.hosted_at || "";
       word = where === "Local" ? "runs locally" : `runs at ${where}`;
