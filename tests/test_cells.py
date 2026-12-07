@@ -721,26 +721,3 @@ class TestStatusFacts:
         cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert cell["status_message"] == "Reporting results from primary core."
         assert cell["recent_queries"]["p50_ms"] == 1.2
-
-
-class TestHelmStatus:
-    """Three answers, never a blank."""
-
-    def _row(self, synced, **kwargs):
-        return build_rows([_comp("svc", **kwargs)], synced)[0]
-
-    def test_a_recorded_chart(self, synced):
-        row = self._row(synced, identifiers={"helm_chart": "my-chart"})
-        assert row["helm_status"] == "recorded"
-
-    def test_itrb_with_no_chart_in_devops(self, synced):
-        # 13 ITRB-hosted components have no chart in translator-devops. That is
-        # a gap in what we know, and saying so is the point.
-        assert self._row(synced, hosted_at="ITRB")["helm_status"] == "none-in-devops"
-        assert self._row(synced)["helm_status"] == "none-in-devops"
-
-    def test_hosted_somewhere_else_entirely(self, synced):
-        # dogpark-ranger runs at Scripps. Not a gap in our data — it is where
-        # the component runs, and translator-devops would never have a chart.
-        row = self._row(synced, hosted_at="Scripps")
-        assert row["helm_status"] == "not-devops-hosted"

@@ -78,6 +78,9 @@ class ComponentFile:
     layer: str | None = None
     part_of: str | None = None
     hosted_at: str | None = None
+    # What kind of thing it is (`service`, `library`, ...), from the schema's
+    # enum; None where nobody has said.
+    kind: str | None = None
     identifiers: dict[str, Any] = field(default_factory=dict)
     itrb: dict[str, Any] = field(default_factory=dict)
     connections: dict[str, Any] = field(default_factory=dict)
@@ -133,6 +136,16 @@ class ComponentFile:
                 seen.add(cleaned)
                 names.append(cleaned)
         return names
+
+    @property
+    def helm_chart_none(self) -> bool:
+        """True when the file says `helm_chart: null`: checked, and there is none.
+
+        Distinct from an absent key, which only means nobody has looked. The
+        typed `helm_charts` flattens both to `[]`, so this is the one place
+        the difference survives.
+        """
+        return "helm_chart" in self.identifiers and self.identifiers["helm_chart"] is None
 
     @property
     def helm_chart(self) -> str | None:
@@ -320,6 +333,7 @@ def parse_component(data: dict[str, Any]) -> ComponentFile:
         layer=data.get("layer"),
         part_of=data.get("part_of"),
         hosted_at=data.get("hosted_at"),
+        kind=data.get("kind"),
         identifiers=dict(data.get("identifiers") or {}),
         itrb=dict(data.get("itrb") or {}),
         connections=dict(data.get("connections") or {}),

@@ -3,6 +3,7 @@ fetcher so nothing here reaches the network. The fetch itself is test_fetch.py."
 
 import json
 import threading
+from pathlib import Path
 
 from tests.dashboard_helpers import FakeFetcher, _comp, _Probes, _registry
 from translator_diagram.components import OTEL_ENVIRONMENTS, Deployment
@@ -35,6 +36,7 @@ from translator_diagram.sync import (
     _plan_repo_meta,
     _plan_root_probes,
     _still_fresh,
+    chart_reviews,
     sync,
 )
 
@@ -461,17 +463,46 @@ class TestTheChartSummary:
         )
 
 
+class TestRecordedChartsMissingUpstream:
+    """A component file naming a chart the index does not list."""
+
+    def _sync(self, tmp_path, charts):
+        lines: list[str] = []
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+            DEVOPS_HELM_INDEX: (200, json.dumps(
+                [{"name": chart, "type": "dir"} for chart in charts]).encode()),
+        })
+        sync([_comp("svc", identifiers={"helm_chart": "shepherd"}),
+              _comp("typo", identifiers={"helm_chart": "shepherdd"})],
+             tmp_path, fetcher=fetcher, max_age=0, echo=lines.append)
+        prefix = "Helm charts recorded in component files but not in translator-devops"
+        return [line for line in lines if line.startswith(prefix)]
+
+    def test_it_names_them(self, tmp_path):
+        assert self._sync(tmp_path, ("shepherd",)) == [(
+            "Helm charts recorded in component files but not in "
+            "translator-devops: 1 (shepherdd)"
+        )]
+
+    def test_no_index_judges_nothing_missing(self, tmp_path):
+        # A failed index fetch would otherwise name every recorded chart.
+        assert self._sync(tmp_path, ()) == []
+
+
 class TestTheMatchingSummary:
     """The two lines a data PR is written from."""
 
-    def _sync(self, components, tmp_path, hits=(), charts=("shepherd", "strider")):
+    def _sync(self, components, tmp_path, hits=(), charts=("shepherd", "strider"),
+              reviews=()):
         lines: list[str] = []
         fetcher = FakeFetcher({
             SMARTAPI_QUERY: (200, json.dumps({"hits": list(hits)}).encode()),
             DEVOPS_HELM_INDEX: (200, json.dumps(
                 [{"name": chart, "type": "dir"} for chart in charts]).encode()),
         })
-        sync(components, tmp_path, fetcher=fetcher, max_age=0, echo=lines.append)
+        sync(components, tmp_path, fetcher=fetcher, max_age=0, echo=lines.append,
+             reviews=None if reviews is None else dict(reviews))
         return lines
 
     def _line(self, lines, prefix):
@@ -491,8 +522,9 @@ class TestTheMatchingSummary:
             tmp_path,
             charts=("shepherd", "strider", "robokop"),
         )
-        assert self._line(lines, "Charts matching no component:") == (
-            "Charts matching no component: 2 (robokop, strider)"
+        assert self._line(lines, "Helm charts not yet reviewed:") == (
+            "Helm charts not yet reviewed: 2 "
+            "(not in catalog/unknown.yaml: robokop, strider)"
         )
 
     def test_a_chart_matched_by_an_otel_service_is_accounted_for(self, tmp_path):
@@ -503,8 +535,8 @@ class TestTheMatchingSummary:
             tmp_path,
             charts=("gandalf",),
         )
-        assert self._line(lines, "Charts matching no component:") == (
-            "Charts matching no component: 0"
+        assert self._line(lines, "Helm charts not yet reviewed:") == (
+            "Helm charts not yet reviewed: 0"
         )
 
     def test_it_names_the_records_matched_by_infores(self, tmp_path):
@@ -554,7 +586,9 @@ class TestTheMatchingSummary:
             tmp_path,
             charts=("shepherd",),
         )
-        assert self._line(lines, "Charts matching no component:").endswith(": 0")
+        assert self._line(lines, "Helm charts not yet reviewed:").endswith(": 0")
+        assert self._line(lines, "Helm charts reviewed in").endswith(": 0")
+        assert self._line(lines, "catalog/unknown.yaml charts no longer").endswith(": 0")
         assert self._line(
             lines, "SmartAPI records matching a component by infores"
         ).endswith(": 0")
@@ -564,7 +598,75 @@ class TestTheMatchingSummary:
         # list the planners happened to keep: a chart that appeared in
         # translator-devops during this run is in it.
         lines = self._sync([_comp("svc")], tmp_path, charts=("brand-new",))
-        assert "brand-new" in self._line(lines, "Charts matching no component:")
+        assert "brand-new" in self._line(lines, "Helm charts not yet reviewed:")
+
+    def test_only_the_charts_nobody_has_looked_at_are_named(self, tmp_path):
+        # translator-devops is mostly old charts; once a maintainer has
+        # recorded a decision about one in unknown.yaml it is counted, not
+        # named, so a new chart upstream is not lost among forty old ones.
+        lines = self._sync(
+            [_comp("svc", identifiers={"helm_chart": "shepherd"})],
+            tmp_path,
+            charts=("shepherd", "brand-new", "cqs", "legacy", "dead", "pending"),
+            reviews={"cqs": "unattributed", "legacy": "out-of-scope",
+                     "dead": "retired", "pending": "needs-decision"},
+        )
+        assert self._line(lines, "Helm charts not yet reviewed:") == (
+            "Helm charts not yet reviewed: 2 (not in catalog/unknown.yaml: brand-new; "
+            "unattributed in catalog/unknown.yaml: cqs)"
+        )
+        assert self._line(lines, "Helm charts reviewed in") == (
+            "Helm charts reviewed in catalog/unknown.yaml: 3 "
+            "(1 needs-decision: pending; 1 out-of-scope; 1 retired)"
+        )
+
+    def test_an_entry_whose_chart_left_upstream_is_named(self, tmp_path):
+        # A chart deleted from translator-devops wants its entry retired; one
+        # already retired is where it should be.
+        lines = self._sync(
+            [_comp("svc")], tmp_path, charts=("legacy",),
+            reviews={"legacy": "out-of-scope", "gone": "out-of-scope", "dead": "retired"},
+        )
+        assert self._line(lines, "catalog/unknown.yaml charts no longer") == (
+            "catalog/unknown.yaml charts no longer in translator-devops: 1 (gone)"
+        )
+
+    def test_no_reviews_given_checks_nothing_rather_than_reading_none(self, tmp_path):
+        # Read as an empty file, a script calling sync() without them printed
+        # every unclaimed chart as unreviewed and no entry as gone.
+        lines = self._sync([_comp("svc")], tmp_path, charts=("legacy",), reviews=None)
+        for prefix in ("Helm charts not yet reviewed:", "Helm charts reviewed in",
+                       "catalog/unknown.yaml charts no longer"):
+            assert self._line(lines, prefix).endswith(
+                ": not checked, no unknown.yaml given")
+
+    def test_no_index_judges_no_entry_gone(self, tmp_path):
+        # A throttled index fetch would otherwise call every entry deleted.
+        lines = self._sync([_comp("svc")], tmp_path, charts=(),
+                           reviews={"legacy": "out-of-scope"})
+        assert self._line(lines, "catalog/unknown.yaml charts no longer").endswith(
+            "not checked, no chart index this run")
+
+
+class TestChartReviews:
+    def test_it_reads_the_helm_charts_section(self, tmp_path):
+        path = tmp_path / "unknown.yaml"
+        path.write_text(
+            "otel_services:\n  - name: svc\n    status: unattributed\n"
+            "helm_charts:\n  - name: cqs\n    status: not-recorded\n"
+            "  - name: old\n    status: retired\n  - status: orphan\n")
+        assert chart_reviews(path) == {"cqs": "not-recorded", "old": "retired"}
+
+    def test_missing_or_malformed_is_none(self, tmp_path):
+        assert chart_reviews(tmp_path / "absent.yaml") is None
+        (tmp_path / "bad.yaml").write_text("helm_charts: [\n")
+        assert chart_reviews(tmp_path / "bad.yaml") is None
+
+    def test_the_catalog_file_reads(self):
+        # The real file, so a reshaped section fails here and not in a sync.
+        catalog = Path(__file__).resolve().parent.parent / "catalog" / "unknown.yaml"
+        reviews = chart_reviews(catalog)
+        assert reviews and "redirects" in reviews
 
 
 class TestThrottling:

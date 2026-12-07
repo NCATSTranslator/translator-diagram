@@ -158,7 +158,7 @@
           "pattern": "^[0-9a-f]{32}$"
         },
         "helm_chart": {
-          "description": "Chart directory name(s) under helxplatform/translator-devops/helm; a list when one component is deployed by several charts, e.g. a web server and its loader.",
+          "description": "Chart directory name(s) under helxplatform/translator-devops/helm; a list when one component is deployed by several charts, e.g. a web server and its loader. Public charts only: leave it absent when no public chart is known, and null when the component needs none.",
           "oneOf": [
             {
               "type": "string",

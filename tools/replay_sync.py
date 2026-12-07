@@ -27,7 +27,7 @@ from pathlib import Path
 
 from translator_diagram.components import load_components
 from translator_diagram.files import manifest_path
-from translator_diagram.sync import sync
+from translator_diagram.sync import chart_reviews, sync
 
 TIMESTAMPS = {"started_at", "finished_at", "fetched_at", "checked_at"}
 
@@ -89,8 +89,10 @@ def main() -> None:
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(snapshot, out)
     lines: list[str] = []
+    # The reviews sync-components reads, so ECHO.txt holds the summary it prints.
     sync(load_components(Path("catalog/components")), out, fetcher=replayer(snapshot),
-         max_age=0, echo=lines.append)
+         max_age=0, echo=lines.append,
+         reviews=chart_reviews(Path("catalog/unknown.yaml")))
     print(f"{len(lines)} lines echoed; compare {normalise(out, lines)}")
 
 

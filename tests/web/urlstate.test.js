@@ -57,6 +57,7 @@ test("a leading question mark is accepted", () => {
   assert.equal(TD.url.parse("?versions=none").versions, "none");
   assert.equal(TD.url.parse("?versions=unreachable").versions, "unreachable");
   assert.equal(TD.url.parse("?versions=no-smartapi").versions, "no-smartapi");
+  assert.equal(TD.url.parse("?versions=no-helm").versions, "no-helm");
 });
 
 test("commas stay readable in a shared link", () => {
@@ -144,6 +145,7 @@ test("dir is written only beside a column, and never survives alone", () => {
   // Both, always, when there is a column: the first click's direction differs
   // per column, so "asc" is not a default a reader of the URL could infer.
   assert.equal(TD.url.serialize({ ...defaults(), sort: "smartapi" }), "sort=smartapi&dir=asc");
+  assert.equal(TD.url.parse("?sort=helm").sort, "helm");
 });
 
 test("a query with everything default but whitespace stays empty", () => {

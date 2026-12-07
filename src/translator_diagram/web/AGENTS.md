@@ -269,12 +269,28 @@ when that suite passes.
 make a point about drift, so someone looking up one component found it missing
 from a page that never said it was filtered. Drift is still the first thing the
 page says, in the sync panel's shares. The views (`all`, `differ`, `known`,
-`none`, `unreachable`, `unregistered`, `no-smartapi`) live in `SHOW_VIEWS` in
-`table.js`, listed in that order so the default reads first, with
+`none`, `unreachable`, `unregistered`, `no-smartapi`, `no-helm`) live in
+`SHOW_VIEWS` in `table.js`, listed in that order so the default reads first, with
 `DEFAULT_VIEW` naming it. `differ` means any of the three tinted axes, not
 versions alone. It replaced a "Drift only" toggle rather than joining it: two
 controls that select the same rows cannot be told apart by a reader. The last
-three are the complements of the sync panel's shares, which link to them.
+four are the complements of the sync panel's shares, which link to them.
+
+**The Helm chart column is `drop-lg`, the only column that is.** It hides
+at 1520px and below, and it is the first column to go. It was tried at two
+other breakpoints first:
+
+- `drop-sm`, like SmartAPI. The two together overflowed the collapsed
+  table at 1160–1280px (`tools/shoot.py --measure`).
+- `drop-md`, with Repository. That passed `--measure`, which measures with
+  every row collapsed. But an open row widens Repository (release chips)
+  and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
+  with every third row open.
+
+Measure a new column with rows open as well as collapsed: `?expand=` with
+every id, and with every third one. `no-helm` still filters at any width. Its
+`not known` is the muted `why` style, with no dot or warning colour: it is
+something the page has not been told, not a fault.
 
 **The table is a tinted board, and it was chosen over two others.** Three
 directions were mocked up over the real payload and compared side by side: a
