@@ -722,10 +722,48 @@ def _echo_matching_summary(
     and only the charts nobody has looked at are named: a new one upstream,
     or one still `unattributed`. The page never lists them; this is a
     maintainer's warning, not a finding to publish.
+
+    `reviews` of None means nobody passed the file, and the three chart lines
+    say "not checked" rather than reading it as empty: an empty file would
+    name every unclaimed chart as unreviewed and none as gone, a summary
+    `sync-components` never prints. `sync-components` refuses to run without
+    the file, and `tools/replay_sync.py` passes it.
     """
+    if reviews is None:
+        for prefix in ("Helm charts not yet reviewed",
+                       "Helm charts reviewed in catalog/unknown.yaml",
+                       "catalog/unknown.yaml charts no longer in translator-devops"):
+            echo(f"{prefix}: not checked, no unknown.yaml given")
+    else:
+        _echo_chart_reviews(components, root, reviews, echo)
+
+    hits = list(by_smartapi.values())
+    suggestions = []
+    for component in components:
+        # `smartapi_record_for` matches by infores only where the file records
+        # no id: a component that records one has already been matched by it,
+        # and a recorded id missing from the registry is a different finding —
+        # that one belongs in the record, not in a list of pointers to add.
+        record, matched_by, _ = smartapi_record_for(component, hits)
+        if matched_by == "infores" and record:
+            title = (record.get("info") or {}).get("title") or record.get("_id")
+            suggestions.append(f"{component.id} ← {title}")
+    echo(
+        "SmartAPI records matching a component by infores that records no id: "
+        f"{len(suggestions)}"
+        + (f" ({', '.join(suggestions)})" if suggestions else "")
+    )
+
+
+def _echo_chart_reviews(
+    components: list[ComponentFile],
+    root: Path,
+    reviews: dict[str, str],
+    echo: Callable[[str], None],
+) -> None:
+    """The summary's three chart lines, read against `unknown.yaml`."""
     names = _chart_names(root)
     unclaimed = unclaimed_charts(names, _cached_chart_meta(root, names), components)
-    reviews = reviews or {}
     new = [name for name in unclaimed if name not in reviews]
     unattributed = [name for name in unclaimed if reviews.get(name) == UNREVIEWED]
     parts = []
@@ -763,23 +801,6 @@ def _echo_matching_summary(
     else:
         echo("catalog/unknown.yaml charts no longer in translator-devops: "
              "not checked, no chart index this run")
-
-    hits = list(by_smartapi.values())
-    suggestions = []
-    for component in components:
-        # `smartapi_record_for` matches by infores only where the file records
-        # no id: a component that records one has already been matched by it,
-        # and a recorded id missing from the registry is a different finding —
-        # that one belongs in the record, not in a list of pointers to add.
-        record, matched_by, _ = smartapi_record_for(component, hits)
-        if matched_by == "infores" and record:
-            title = (record.get("info") or {}).get("title") or record.get("_id")
-            suggestions.append(f"{component.id} ← {title}")
-    echo(
-        "SmartAPI records matching a component by infores that records no id: "
-        f"{len(suggestions)}"
-        + (f" ({', '.join(suggestions)})" if suggestions else "")
-    )
 
 
 def sync(

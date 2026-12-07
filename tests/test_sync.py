@@ -467,7 +467,7 @@ class TestTheMatchingSummary:
     """The two lines a data PR is written from."""
 
     def _sync(self, components, tmp_path, hits=(), charts=("shepherd", "strider"),
-              reviews=None):
+              reviews=()):
         lines: list[str] = []
         fetcher = FakeFetcher({
             SMARTAPI_QUERY: (200, json.dumps({"hits": list(hits)}).encode()),
@@ -475,7 +475,7 @@ class TestTheMatchingSummary:
                 [{"name": chart, "type": "dir"} for chart in charts]).encode()),
         })
         sync(components, tmp_path, fetcher=fetcher, max_age=0, echo=lines.append,
-             reviews=reviews)
+             reviews=None if reviews is None else dict(reviews))
         return lines
 
     def _line(self, lines, prefix):
@@ -603,6 +603,15 @@ class TestTheMatchingSummary:
         assert self._line(lines, "catalog/unknown.yaml charts no longer") == (
             "catalog/unknown.yaml charts no longer in translator-devops: 1 (gone)"
         )
+
+    def test_no_reviews_given_checks_nothing_rather_than_reading_none(self, tmp_path):
+        # Read as an empty file, a script calling sync() without them printed
+        # every unclaimed chart as unreviewed and no entry as gone.
+        lines = self._sync([_comp("svc")], tmp_path, charts=("legacy",), reviews=None)
+        for prefix in ("Helm charts not yet reviewed:", "Helm charts reviewed in",
+                       "catalog/unknown.yaml charts no longer"):
+            assert self._line(lines, prefix).endswith(
+                ": not checked, no unknown.yaml given")
 
     def test_no_index_judges_no_entry_gone(self, tmp_path):
         # A throttled index fetch would otherwise call every entry deleted.
