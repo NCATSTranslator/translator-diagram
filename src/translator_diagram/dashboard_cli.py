@@ -24,6 +24,7 @@ from .sync import DEFAULT_MAX_AGE, DEFAULT_WORKERS, chart_reviews, sync
 from .synced_data import SyncedData
 
 DEFAULT_COMPONENTS = Path("catalog/components")
+DEFAULT_UNKNOWN = Path("catalog/unknown.yaml")
 DEFAULT_SYNC_DIR = Path("data/sync")
 DEFAULT_OUTPUT_DIR = Path("data/dashboard")
 
@@ -54,6 +55,10 @@ def _load(components_dir: Path):
 @click.option("--components", "components_dir", type=click.Path(path_type=Path),
               default=DEFAULT_COMPONENTS, show_default=True,
               help="Directory of component YAML files.")
+@click.option("--unknown", "unknown_path", type=click.Path(path_type=Path),
+              default=DEFAULT_UNKNOWN, show_default=True,
+              help="The unknown.yaml whose helm_charts: section says which "
+                   "unclaimed charts have been reviewed.")
 @click.option("--output-dir", type=click.Path(path_type=Path),
               default=DEFAULT_SYNC_DIR, show_default=True,
               help="Where to cache the fetched responses.")
@@ -64,7 +69,7 @@ def _load(components_dir: Path):
               help="Re-fetch everything, ignoring --max-age.")
 @click.option("--workers", type=int, default=DEFAULT_WORKERS, show_default=True,
               help="Parallel fetches.")
-def sync_main(components_dir, output_dir, max_age, force, workers):
+def sync_main(components_dir, unknown_path, output_dir, max_age, force, workers):
     """Fetch what the component files point at, into a local cache.
 
     A service being down is recorded, not fatal: the manifest keeps the status
@@ -79,15 +84,16 @@ def sync_main(components_dir, output_dir, max_age, force, workers):
     if env_file := find_dotenv(usecwd=True):
         load_dotenv(env_file)
     components = _load(components_dir)
-    # Beside the component files, as it is in the checkout. Read before any
-    # fetching, so a missing file fails in a second rather than after the run:
-    # without it every unclaimed devops chart would be reported as unreviewed.
-    unknown_path = components_dir.parent / "unknown.yaml"
+    # Its own option rather than found beside --components, so a directory
+    # holding a few component files still syncs. Read before any fetching, so
+    # a missing file fails in a second rather than after the run: without it
+    # every unclaimed devops chart would be reported as unreviewed.
     reviews = chart_reviews(unknown_path)
     if reviews is None:
         raise click.ClickException(
             f"{unknown_path} is missing or is not YAML. sync-components reads its "
-            f"helm_charts: section to tell the charts already reviewed from new ones."
+            f"helm_charts: section to tell the charts already reviewed from new "
+            f"ones; run from the repository root, or pass --unknown."
         )
     click.echo(f"Following the pointers in {len(components)} component files ...")
     report = sync(

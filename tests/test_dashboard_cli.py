@@ -219,6 +219,7 @@ class TestSyncReadsTheTokenFromDotEnv:
             with runner.isolated_filesystem(temp_dir=workspace):
                 result = runner.invoke(sync_main, [
                     "--components", str(workspace / "catalog" / "components"),
+                    "--unknown", str(workspace / "catalog" / "unknown.yaml"),
                     "--output-dir", str(workspace / "sync"),
                 ])
             assert result.exit_code == 0, result.output
@@ -241,7 +242,7 @@ class TestSyncReadsTheTokenFromDotEnv:
         assert not token_seen("GITHUB_TOKEN=\n")
 
 
-def test_sync_reads_the_reviewed_charts_beside_the_components(workspace, monkeypatch):
+def test_sync_reads_the_reviewed_charts_from_unknown_yaml(workspace, monkeypatch):
     seen = {}
 
     class Report:
@@ -254,8 +255,21 @@ def test_sync_reads_the_reviewed_charts_beside_the_components(workspace, monkeyp
 
     monkeypatch.setattr(dashboard_cli, "sync", fake_sync)
     args = ["--components", str(workspace / "catalog" / "components"),
+            "--unknown", str(workspace / "catalog" / "unknown.yaml"),
             "--output-dir", str(workspace / "sync")]
     result = CliRunner().invoke(sync_main, args)
+    assert result.exit_code == 0, result.output
+    assert seen["reviews"] == {"old-chart": "retired"}
+
+    # A directory of a few component files, with no unknown.yaml beside it,
+    # syncs: the reviews come from --unknown, not from the directory's parent.
+    subset = workspace / "subset"
+    subset.mkdir()
+    for path in (workspace / "catalog" / "components").glob("*.yaml"):
+        (subset / path.name).write_text(path.read_text())
+    seen.clear()
+    result = CliRunner().invoke(
+        sync_main, ["--components", str(subset), *args[2:]])
     assert result.exit_code == 0, result.output
     assert seen["reviews"] == {"old-chart": "retired"}
 

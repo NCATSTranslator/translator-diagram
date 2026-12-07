@@ -257,6 +257,9 @@ uv run build-dashboard --include-private
 The two steps are split because fetching is slow and rendering is iterated on:
 one sync serves any number of rebuilds. `sync-components` re-fetches only what
 is older than `--max-age` (15 minutes by default); `--force` ignores the cache.
+`--components` points it at another directory of component files, and
+`--unknown` at another `unknown.yaml` (by default `catalog/unknown.yaml`, so
+run it from the repository root or pass both).
 A service being down is recorded rather than fatal, so the run still succeeds
 and the page shows what was reachable.
 
