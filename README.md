@@ -267,8 +267,24 @@ uv run build-dashboard --include-private
 The two steps are split because fetching is slow and rendering is iterated on:
 one sync serves any number of rebuilds. `sync-components` re-fetches only what
 is older than `--max-age` (15 minutes by default); `--force` ignores the cache.
+`--components` points it at another directory of component files, and
+`--unknown` at another `unknown.yaml` (by default `catalog/unknown.yaml`, so
+run it from the repository root or pass both).
 A service being down is recorded rather than fatal, so the run still succeeds
 and the page shows what was reachable.
+
+`sync-components` ends with what it could not attribute, for a maintainer to
+act on rather than for the page. For the Helm charts in translator-devops
+that no component claims, it reads `catalog/unknown.yaml` and names only the
+ones nobody has reviewed: a chart that is not listed there yet, or one still
+`unattributed`. The reviewed ones are counted by status, with the
+`needs-decision` ones named too, since each waits on a maintainer; and an
+entry whose chart has left translator-devops is named so it can be retired.
+Most of those charts are old, so the page shows none of them;
+[`catalog/README.md`](catalog/README.md#unknownyaml) says how to record a
+review. The other way round, a chart a component file records that
+translator-devops does not list (a typo, or a chart removed upstream) is named
+too, and the page says it could not read that chart.
 
 It exists to test whether the metadata in `catalog/` is worth keeping. Two
 things it reports are the answer:
@@ -295,6 +311,18 @@ things it reports are the answer:
   Repository column dates the newest GitHub release; an open row lists every
   release under it, each tag linking to its notes, the ones running somewhere
   on the row filled in.
+- **Where the Helm chart lives.** The Helm chart column says, per
+  component, `translator-devops` (a link to the public chart in
+  [`helxplatform/translator-devops`](https://github.com/helxplatform/translator-devops)),
+  `not known` (ITRB deploys it, and no public chart is known: it may come
+  from a private chart or from instructions, and the page cannot tell which),
+  `runs at <host>` (it runs outside ITRB), or `no chart` (a library or
+  command-line tool, or `helm_chart: null` in the component file). Sorting
+  the column puts the unknown first, and the tooltip names the charts. The
+  `No public Helm chart known` view lists exactly the unknown ones, which is
+  the work left before every component has a public chart. The column is
+  the first to hide as the window narrows, at 1520px and below; the view
+  works at any width.
 - **Why a cell is empty.** Every cell with no version says what happened
   instead, in a few words: `no such host`, `no API document found`,
   `serves a web page, not an API document`, `SmartAPI lists no prod server`,
@@ -306,7 +334,8 @@ things it reports are the answer:
 - **How much of the platform.** The "checked N minutes ago" note at the top
   right opens a panel of shares rather than counts: deployments reachable,
   with a version read, listed in their SmartAPI record; components with a
-  record, running the same version everywhere — each as "n of N" with a link
+  record, with a public Helm chart (out of those that need one), running the
+  same version everywhere — each as "n of N" with a link
   that filters the table to the rest. Under them, where versions came from
   and how many services report to OpenTelemetry per environment.
 
@@ -384,9 +413,11 @@ same question: prod is on `0.6.1`, released 2024-10-04.
 **The page opens on every component.** The `Show` dropdown narrows it:
 `Environments disagree` (the rows with the most to say), `Any version known`,
 `No version known` — the list of gaps in the metadata, worth reading as a
-to-do list — and the three complements the sync panel links to, `Not
-reachable`, `Absent from SmartAPI record` and `No SmartAPI record`. The count
-beside the filters always says how many of the total are showing.
+to-do list — and the four complements the sync panel links to, `Not
+reachable`, `Absent from SmartAPI record`, `No SmartAPI record` and `No
+public Helm chart known`. The count beside the filters always says how many
+of the total are showing. The Map applies the same filter, dimming every
+component it hides.
 
 Filters live in the URL, so a filtered view can be pasted to someone else and
 arrives as you saw it. Output goes to the gitignored `data/`: `index.html`,
@@ -401,10 +432,10 @@ it.
 | `view` | `overview` (the default), `map` or `component` |
 | `q` | the search box |
 | `owner` | a comma-separated list of owners |
-| `versions` | the `Show` view: `all`, `differ`, `known`, `none`, `unreachable`, `unregistered` or `no-smartapi` |
-| `sort`, `dir` | the sorted column (`name`, `owner`, `repo`, `smartapi` or `env-<env>`) and `asc` or `desc`; absent means stage order |
+| `versions` | the `Show` view: `all`, `differ`, `known`, `none`, `unreachable`, `unregistered`, `no-smartapi` or `no-helm` |
+| `sort`, `dir` | the sorted column (`name`, `owner`, `repo`, `smartapi`, `helm` or `env-<env>`) and `asc` or `desc`; absent means stage order |
 | `expand` | the ids of the rows expanded inline |
-| `sel` | the component looked at: the Component view's subject, the table's highlighted row and the map's ringed node. A `tab` from an older link is ignored |
+| `sel` | the component looked at: the Component view's subject, the table's highlighted row and the map's ringed node. Reset or `Esc` on the Overview clears it. A `tab` from an older link is ignored |
 | `edges` | on the map, which edge kinds are shown |
 
 Only what differs from the default is written, so a shared link says what the

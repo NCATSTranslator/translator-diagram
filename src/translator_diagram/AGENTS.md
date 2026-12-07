@@ -340,6 +340,26 @@ would fail every published build the day someone withholds a component called
 `ars` or `ui`, naming a leak that is not there, and the only way to clear a
 false alarm is to stop running the check.
 
+A row also carries its component file as `recorded`, which says many of the
+same things under other keys, so `apply` and `verify` both reach into it:
+`_recorded_slots` looks for a withheld field's key at the top of the file and
+one block down, and `FIELD_RECORDED_KEYS` names the file key of a row field
+spelled differently. If you add a row field that reads a file key of another
+name, add it there; `tests/test_privacy.py` fails until you do. The serialised
+search in `verify` cannot catch this one, since it looks for component ids and
+not for field values.
+
+Neither test catches a row field *derived* from another, which carries no
+file value of its own: `helm_status` says only `recorded`, yet that says a
+chart exists. `ALSO_WITHHELD` lists the fields withheld along with one the
+policy names; add a derived field there when you add it.
+
+Withholding reaches what repeats the value too. Row fields reading one file key
+go together, cell keys spelled after a withheld one (`biolink`, `biolink_declared`)
+go with it, and a finding quoting a withheld value is dropped. Findings are found
+by their text rather than listed, so a new one that quotes a value needs nothing
+here.
+
 **Add a new upstream source** → a fetch in `sync.py` and a tier in the
 version-source chain in `cells.build_cell`. Order that chain by how close
 the source is to what is actually running: a live endpoint, then a manual
@@ -477,6 +497,13 @@ rendering, and says something that is not true.
   not shown as current.
 - **Per-environment uptime.** OpenTelemetry service counts are a platform-wide
   tile, not a per-cell claim about whether one deployment is healthy.
+- **Where a chart lives that is not public.** `helm_status` has four values
+  (`rows.helm_status` lists them), and none of them names ITRB's internal
+  repositories. A component with no public chart is `none-in-devops`,
+  whether it is deployed from a private chart or from instructions, because
+  only what is public belongs here. An explicit `helm_chart: null`, or `kind:
+  library`/`cli`, is `none-expected`, so a component that needs no chart is
+  never counted as a gap.
 - **Free text as fact.** Repository descriptions, SmartAPI prose, and Helm
   `description` fields are scrubbed for withheld ids and shown as context, not
   as version or deployment truth.

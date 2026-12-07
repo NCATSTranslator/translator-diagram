@@ -105,6 +105,27 @@ claim it, none is. That is usually what you want, and it is why a stale
 registration matters: `nodenorm-redis` has its infores commented out until its
 record stops listing a host it no longer runs on.
 
+**`kind` says what sort of thing a component is**, whatever its Translator
+role: `service` (an HTTP API, what SmartAPI registers), `web-app`,
+`datastore`, `pipeline`, `job`, `library` or `cli`. The schema defines each.
+Leave it absent when the component is several at once or you cannot tell;
+`dogpark-ranger` and `cam-pipeline` are absent today for those reasons.
+
+**`smartapi: null` is for a component with no API to register**: a library, a
+web interface, a file server, a cron job. Leave the field absent for an API
+that simply has no registration yet, such as `nodenorm-es`, so the dashboard
+keeps listing it as not registered. A `null` tells it there is nothing to
+chase.
+
+**`helm_chart` names public charts only.** It takes chart directories in
+[`helxplatform/translator-devops`](https://github.com/helxplatform/translator-devops/tree/develop/helm),
+and nothing records a chart held in ITRB's internal repositories: this
+repository holds only what is public. A component ITRB deploys with no
+public chart is left without `helm_chart`, and the dashboard lists it as
+`not known`, which is the list the move to a single public chart repository
+works from. `helm_chart: null` says a component has no chart and needs none.
+A `kind: library` or `kind: cli` needs no chart either way.
+
 **`summary`, `description` and `notes` answer different questions.**
 
 - `summary` — *what is this?* One line, plain text, that makes sense on its
@@ -246,6 +267,16 @@ names the component the service belongs to. On a Helm chart it names the
 component the chart *deploys*, and one component may deploy several charts,
 since `identifiers.helm_chart` accepts a list. On an `unattributed` entry it is
 at most a guess, to be read alongside `evidence`.
+
+**Reviewing the Helm charts.** `sync-components` names every chart in
+translator-devops that no component claims and that is either missing from
+`helm_charts:` or still `unattributed`. Reviewing one means giving it an entry
+with whichever other status fits. Use `retired` once someone confirms it is no
+longer deployed: most of the unclaimed charts are old, and `retired` is the
+record that they were checked. A `needs-decision` chart counts as reviewed,
+but the sync names it among the reviewed ones until someone decides. The sync
+also names an entry whose chart has left translator-devops, which usually
+wants `retired` too.
 
 To find a chart's sheet row, compare the chart directory with the sheet's
 `ITRB App Name` column rather than its `Helm chart` column. For an

@@ -375,7 +375,7 @@
     const source = cell.version_source || "";
     const data = dataAxes(row, cell);
     const otel = ((row || {}).otel_presence || [])
-      .filter((p) => (p.seen_in || []).includes(env)).map((p) => p.service);
+      .filter((p) => p && (p.seen_in || []).includes(env)).map((p) => p.service);
     // Each fact says where it comes from (`about`): the (?) beside its label
     // in the expanded row shows that sentence, so a new fact explains itself.
     const facts = [
@@ -592,6 +592,85 @@
 
   TD.smartapi = { status: smartapiStatus, STATES: SMARTAPI_STATES };
 
+  /* --- Helm chart --------------------------------------------------------- */
+
+  /* Where a component's Helm chart lives, from the payload's `helm_status`
+     (rows.helm_status has the four values and why each exists). In rank
+     order: what needs finding first, then what is known, then the rows with
+     nothing to find, so the column's sort puts the gaps on top.
+
+     "Not known" has no warning dot or colour: it says what this page has
+     not been told, not that anything is broken. Internal
+     repositories are deliberately not named, so a private chart and a
+     deployment from instructions look the same here.
+
+     `withheld` is not one of the payload's values: it is a `helm_status`
+     of null, which only privacy.apply writes, when the policy withholds the
+     chart names (privacy.ALSO_WITHHELD). Read as "not known", it would
+     list a component with a chart among the ones that have none. An absent
+     key or a value this page does not know still reads as "not known", as
+     an older payload's rows would.
+
+     ponytail: one public home. When the consolidated chart repository
+     exists, it is a state beside `recorded` (FUTURE.md). */
+  const HELM_STATES = {
+    "none-in-devops": { group: "No public Helm chart known" },
+    recorded: { group: "Public chart in translator-devops" },
+    "not-devops-hosted": { group: "Runs outside ITRB" },
+    "none-expected": { group: "No chart needed" },
+    withheld: { group: "Withheld from this page" },
+  };
+  const HELM_ORDER = Object.keys(HELM_STATES);
+
+  function helmStatus(given) {
+    const row = given || {};
+    const key = row.helm_status === null ? "withheld"
+      : row.helm_status in HELM_STATES ? row.helm_status : "none-in-devops";
+    const names = row.chart_names || (row.helm_chart ? [row.helm_chart] : []);
+    const kind = (row.recorded || {}).kind;
+    let word;
+    let note;
+    let url = "";
+    if (key === "recorded") {
+      word = "translator-devops";
+      // `helm_status` says what the component file records; `helm_charts`
+      // holds only the charts the last sync could read. A name with no block
+      // is a typo, a chart gone from translator-devops or a failed fetch, and
+      // the cell says so rather than vouching for a chart nobody has seen.
+      const chart = (row.helm_charts || [])[0];
+      note = chart
+        ? "A public chart in helxplatform/translator-devops: what should be deployed, not proof that it is."
+        : "Recorded as a chart in helxplatform/translator-devops, but the last sync could not read it: the name may be wrong, the chart may have left translator-devops, or the fetch failed.";
+      url = (chart || {}).source_url || "";
+    } else if (key === "not-devops-hosted") {
+      const where = row.hosted_at || "";
+      word = where === "Local" ? "runs locally" : `runs at ${where}`;
+      note = `${where === "Local" ? "Runs locally" : `Runs at ${where}`} rather than at ITRB, so translator-devops would not hold its chart.`;
+    } else if (key === "none-expected") {
+      word = "no chart";
+      note = kind === "library" || kind === "cli"
+        ? `A ${kind === "cli" ? "command-line tool" : "library"}: installed rather than deployed, so it needs no chart.`
+        : "The catalog records that this component has no Helm chart.";
+    } else if (key === "withheld") {
+      word = "withheld";
+      note = "This published page withholds the Helm chart.";
+    } else {
+      word = "not known";
+      note = "ITRB deploys this, but no public Helm chart is known. It may be deployed from a private chart or from instructions; this page cannot tell which.";
+    }
+    return {
+      key,
+      word,
+      note,
+      names,
+      rank: HELM_ORDER.indexOf(key),
+      group: HELM_STATES[key].group,
+      href: href(url),
+    };
+  }
+
+  TD.helm = { status: helmStatus, STATES: HELM_STATES };
+
   /* --- Theme ------------------------------------------------------------- */
 
   /* The cycle starts by moving *away* from what the system says, because the
@@ -616,8 +695,9 @@
      Denominators: reachable is up over up + down, so a cell nothing probed
      counts in neither; with-a-version is over deployed cells; listed-in-
      record is over deployed cells on rows with a recorded SmartAPI id, the
-     same gate rows.py uses for `unregistered`; the two component shares are
-     over rows. One mismatch to know: `none` is a row view (no version in any
+     same gate rows.py uses for `unregistered`; the other component shares
+     are over rows, except the Helm one, which is over the rows that want a
+     chart (`recorded` or `none-in-devops`). One mismatch to know: `none` is a row view (no version in any
      environment) while its share counts cells. */
   function figures(data) {
     const rows = data.rows || [];
@@ -628,6 +708,7 @@
     const deployed = cells.filter((c) => c.m.deployed);
     const probed = deployed.filter((c) => c.m.reach);
     const onRecord = deployed.filter((c) => c.row.smartapi);
+    const helmKeys = rows.map((r) => helmStatus(r).key);
     const share = (label, n, of, view) => ({ label, n, of, view });
     const counts = data.sync_counts || {};
     const tally = data.source_tally || {};
@@ -645,6 +726,12 @@
           onRecord.filter((c) => !c.m.flags.unregistered).length, onRecord.length, "unregistered"),
         share("components with a SmartAPI record",
           rows.filter((r) => r.smartapi_record).length, rows.length, "no-smartapi"),
+        // Classified as the column and the no-helm view classify them, so a
+        // row the view lists is always in the count its link stands for.
+        share("deployed components with a public Helm chart",
+          helmKeys.filter((key) => key === "recorded").length,
+          helmKeys.filter((key) => key === "recorded" || key === "none-in-devops").length,
+          "no-helm"),
         share("components running the same version everywhere",
           rows.filter((r) => !envs.some((env) => cellModel(r, env).drift.length)).length,
           rows.length, "differ"),
@@ -744,8 +831,11 @@
   /* --- URL state --------------------------------------------------------- */
 
   const VIEWS = ["overview", "map", "component"];
-  const VERSIONS = ["all", "differ", "known", "none", "unreachable", "unregistered", "no-smartapi", "findings"];
-  const BASE_SORTS = ["name", "owner", "repo", "smartapi"];
+  const VERSIONS = [
+    "all", "differ", "known", "none", "unreachable", "unregistered", "no-smartapi", "no-helm",
+    "findings",
+  ];
+  const BASE_SORTS = ["name", "owner", "repo", "smartapi", "helm"];
   const EDGE_KINDS = ["results", "calls", "planned", "externals", "crosscutting", "catalog"];
 
   const DEFAULTS = {

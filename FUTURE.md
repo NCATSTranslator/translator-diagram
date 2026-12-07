@@ -158,6 +158,39 @@ three shepherds share one), while SmartAPI and GitHub already cover most of
 them. This is a proposal to make to ITRB and the teams, not something this
 repository can do alone.
 
+## Move to the consolidated chart repository
+
+Translator plans to replace
+[`helxplatform/translator-devops`](https://github.com/helxplatform/translator-devops)
+with one public repository holding every component's Helm chart, including
+those that today exist only in ITRB's internal repositories. The dashboard
+already shows where things stand: the Helm chart column and the
+`?versions=no-helm` view list the components ITRB deploys with no public
+chart known (`helm_status: none-in-devops`).
+
+When the new repository exists, the work is roughly:
+
+1. **A second home.** `helm_status` (or a `chart_home` key beside it, keeping
+   today's values, since payload values are a contract) gains a value for the
+   new repository. `TD.helm.status` gets a word for it, and a component in
+   both, mid-move, reads as moving rather than as either one. The `ponytail:`
+   notes on `rows.helm_status` and `TD.helm` mark where.
+2. **An importer for both formats.** `sync` reads `Chart.yaml`,
+   `values.yaml` and `ncats-images-meta.yaml` from translator-devops
+   (`sync.DEVOPS_RAW`, `charts.CHART_META_FILES`). The new repository may lay
+   charts out differently, so the readers in `charts.py` and
+   `payload_details.helm_detail` first need to accept both layouts. Once
+   translator-devops is retired, they read the new layout only, and the old
+   readers are deleted rather than kept as a fallback.
+3. **Where `helm_chart` points.** Today it names translator-devops
+   directories (the schema says so). It either learns which repository a
+   name is in, or the new repository's names replace the old ones in one
+   catalog change.
+
+If some components cannot get a public chart, a free-text field for how
+they are deployed would let the page say something better than `not
+known`. It is not needed until that happens.
+
 ## Attribute the Helm charts
 
 [#41](https://github.com/NCATSTranslator/translator-diagram/issues/41) and [#52](https://github.com/NCATSTranslator/translator-diagram/issues/52). Of the 50 charts in `translator-devops`, 43

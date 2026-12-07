@@ -26,7 +26,7 @@ Two consequences follow, and both are deliberate:
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -69,6 +69,77 @@ today's data only because the three helm-sourced cells all sit on jaeger's row,
 which is withheld whole; the first time a published component takes its version
 from a chart, it would have blanked that cell for no reason anyone could find
 in the policy. Only a field a cell actually read its value from belongs here.
+"""
+
+
+ALSO_WITHHELD = {
+    "helm_chart": ("chart_names", "helm_charts", "helm_status"),
+    "chart_names": ("helm_chart", "helm_charts", "helm_status"),
+}
+"""Fields withheld together: read each entry as "withholding the key also
+withholds every field in its value".
+
+So `- name: helm_chart` under `fields:` in `config/privacy.yaml` empties
+`helm_chart`, and then `chart_names`, `helm_charts` and `helm_status` as
+well, on every kept row and, where the component file says the same thing,
+in the row's `recorded` copy of it. The policy file still lists only
+`helm_chart`, and so does the page's note on what was withheld
+(`Report.fields`).
+
+Why these: a component's chart names are on the row three times over.
+`helm_chart` is the first of `chart_names`, and each `helm_charts` block
+names its chart and links its directory. `helm_status` names none of them,
+but its `recorded` says a chart exists, and the Helm column, its tooltip, the
+`no-helm` view and the sync panel's share all show that. Withholding one of
+the names and leaving the rest would publish the fact the policy withheld.
+An emptied `helm_status` is null, which the page shows as withheld
+(`TD.helm.status`) rather than as a chart nobody has found.
+
+`helm_status` is not a key here, so it can be withheld alone and leave the
+names. `helm_charts` (the detail blocks) cannot: it reads the same file key
+as the names, so `_row_fields_saying` withholds all three together, and
+`_row_fields_withheld_with` then adds `helm_status` through the entries above.
+That matches the `recorded` copy, where withholding `helm_charts` empties
+the file's `helm_chart`, which is the names.
+
+Add an entry for a new row field that repeats another field, or is computed
+from one. `tests/test_privacy.py` catches a file value left behind by looking
+for the value itself, so it cannot catch a field like `helm_status`, which
+carries no value of the file's, only a conclusion drawn from one.
+"""
+
+
+def _withheld_fields(names: Iterable[str]) -> list[str]:
+    """Every row field withheld when the policy names `names`: each name, then
+    what `ALSO_WITHHELD` adds for it, in order and without repeats."""
+    return list(dict.fromkeys(
+        field
+        for name in names
+        for field in (name, *ALSO_WITHHELD.get(name, ()))
+    ))
+
+
+FIELD_RECORDED_KEYS = {
+    "type": "component_type",
+    "chart_names": "helm_chart",
+    "helm_charts": "helm_chart",
+    "otel_presence": "otel_services",
+    "repository": "repositories",
+    "docs": "documentation",
+}
+"""Row fields the component file spells differently, by the file's own key.
+
+A row field and a file key with the same name need no entry: `_recorded_slots`
+finds those wherever the file keeps them. Each entry here is a row field whose
+value is read from a key of another name, so withholding the field and leaving
+the key would publish the same fact in the Recorded section.
+`tests/test_privacy.py` builds a row from a file with every key filled, and
+fails if a row field carrying one of those values leaves it behind.
+
+The table also works the other way round: row fields that read one file key say
+the same thing, so `_row_fields_saying` withholds them together. Withholding
+`otel_services` and leaving `otel_presence` would still publish every name, and
+the Component view would show them as the Telemetry fact.
 """
 
 
@@ -234,6 +305,20 @@ def apply(
     `build_payload` scrubs its descriptions itself; a chart a withheld
     component claims is never listed, since it is matched against every
     component.
+
+    A finding is a sentence the build wrote, and several quote a value ("loads
+    Biolink {loaded}", "telemetry name {service}"), so one that quotes anything
+    withheld from its row goes too. Matching the text rather than naming the
+    findings means a finding added later is covered, and a false match costs a
+    finding rather than publishing a value.
+
+    `recorded`, the component file as written, holds many of the same facts
+    under the file's own keys, so everything withheld from the row is withheld
+    there too. What held a value and no longer does is listed in the row's
+    `recorded_withheld`, by its dotted path in the file. Without that list the
+    Component view cannot tell a list the policy emptied from a list the file
+    wrote as empty, and would say "checked: none" about an edge the file does
+    record.
     """
     _check_known(rows, policy)
     withheld_ids = set(policy.component_ids)
@@ -248,20 +333,32 @@ def apply(
     mentions = 0
     for row in kept:
         recorded = row.get("recorded")
-        for name in policy.field_names:
-            row[name] = _emptied(row.get(name))
-            # `recorded` is the component file as written, and a policy field
-            # spelled like one of its keys is withheld there too: the same
-            # field in the file's own vocabulary.
-            if isinstance(recorded, dict) and name in recorded:
-                recorded[name] = _emptied(recorded[name])
-        _prune_ids(row, folded)
+        withheld_paths = _prune_ids(row, folded)
+        quoted: set[str] = set()
+        for name in _withheld_fields(policy.field_names):
+            for field in _row_fields_withheld_with(name):
+                # A field only implied by the one the policy names, through
+                # ALSO_WITHHELD or by reading the same file key, is emptied
+                # only where the row has it: a hand-built row without one
+                # should not gain the key.
+                if field in row or field in policy.field_names:
+                    quoted |= _texts(row.get(field))
+                    row[field] = _emptied(row.get(field))
+            for mapping, key, path in _recorded_slots(recorded, name):
+                withheld_paths.extend(_withhold(mapping, key, path))
         mentions += scrub(row, ROW_FREE_TEXT, patterns)
         for cell in row.get("environments", {}).values():
             for name in policy.environment_field_names:
-                if name in cell:
-                    cell[name] = _emptied(cell.get(name))
+                for key in _cell_keys_for(cell, name):
+                    quoted |= _texts(cell.get(key))
+                    cell[key] = _emptied(cell.get(key))
             _drop_withheld_versions(cell, withheld_sources)
+        _drop_findings_quoting(row, quoted)
+        for name in policy.environment_field_names:
+            for mapping, key, path in _recorded_env_slots(recorded, name):
+                withheld_paths.extend(_withhold(mapping, key, path))
+        if isinstance(recorded, dict):
+            row["recorded_withheld"] = sorted(set(withheld_paths))
     report = Report(
         components=tuple(
             row["id"] for row in rows if row.get("id") in withheld_ids
@@ -273,8 +370,131 @@ def apply(
     return kept, report
 
 
-def _prune_ids(row: dict[str, Any], withheld: set[str]) -> None:
+def _row_fields_saying(name: str) -> set[str]:
+    """Every row field that reads the same file key as row field `name`."""
+    key = FIELD_RECORDED_KEYS.get(name, name)
+    siblings = {field for field, read in FIELD_RECORDED_KEYS.items() if read == key}
+    return {name, key} | siblings
+
+
+def _cell_keys_for(cell: dict[str, Any], name: str) -> list[str]:
+    """Cell field `name` and what is spelled after it: `biolink` and its
+    `biolink_source`, `biolink_url` and `biolink_declared`. Every such group in
+    a cell is spelled this way, so the rule is the prefix rather than a list a
+    new data axis would be missing from."""
+    return [key for key in cell if key == name or key.startswith(f"{name}_")]
+
+
+def _row_fields_withheld_with(name: str) -> list[str]:
+    """Every row field emptied along with row field `name`: those reading the
+    same file key, then what `ALSO_WITHHELD` adds for any of them. Sorted, so
+    `verify` names the same field on every run."""
+    fields = _row_fields_saying(name)
+    return sorted(fields | {extra for field in fields for extra in ALSO_WITHHELD.get(field, ())})
+
+
+def _texts(value: Any) -> set[str]:
+    """Every non-empty string in `value`, however deep."""
+    if isinstance(value, str):
+        return {value} if value else set()
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return {text for child in value for text in _texts(child)}
+    return set()
+
+
+def _drop_findings_quoting(row: dict[str, Any], quoted: set[str]) -> None:
+    """Remove a row's and its cells' findings that quote a withheld value.
+
+    The key goes when the list is empty: a list with nothing in it is not a
+    shape findings otherwise take, on a row or in a cell.
+    """
+    if not quoted:
+        return
+    for holder in (row, *row.get("environments", {}).values()):
+        if "findings" not in holder:
+            continue
+        kept = [
+            finding
+            for finding in holder["findings"]
+            if not any(text in str(finding.get("text", "")) for text in quoted)
+        ]
+        if kept:
+            holder["findings"] = kept
+        else:
+            del holder["findings"]
+
+
+def _recorded_slots(
+    recorded: Any, name: str
+) -> Iterator[tuple[dict[str, Any], str, str]]:
+    """Where the component file holds what row field `name` holds.
+
+    Yields (mapping, key, dotted path). A file key is at the top level or one
+    block down (`identifiers.infores`, `connections.externals`), and it is
+    looked for in both rather than each field being given its path, so a key
+    added to a block later is withheld without anyone coming back to this.
+    """
+    if not isinstance(recorded, dict):
+        return
+    key = FIELD_RECORDED_KEYS.get(name, name)
+    if key in recorded:
+        yield recorded, key, key
+    for block_name, block in recorded.items():
+        if isinstance(block, dict) and key in block:
+            yield block, key, f"{block_name}.{key}"
+
+
+def _recorded_env_slots(
+    recorded: Any, name: str
+) -> Iterator[tuple[dict[str, Any], str, str]]:
+    """Where the component file holds per-environment field `name`."""
+    envs = recorded.get("environments") if isinstance(recorded, dict) else None
+    if not isinstance(envs, dict):
+        return
+    for env, spec in envs.items():
+        if isinstance(spec, dict) and name in spec:
+            yield spec, name, f"environments.{env}.{name}"
+
+
+def _holds_value(value: Any) -> bool:
+    """Whether the file claims something here, as opposed to null or empty."""
+    return value is not None and value != [] and value != {}
+
+
+def _withhold(mapping: dict[str, Any], key: str, path: str) -> list[str]:
+    """Empty one value of the file, and return the paths that held something.
+
+    A block is emptied key by key rather than replaced with `{}`, and a value
+    the file wrote as null or empty is not listed. Both keep the Recorded
+    section truthful about the rest: an absent key stays "not recorded", a null
+    one stays "checked: none", and only what the file did say reads "withheld".
+    """
+    value = mapping[key]
+    if isinstance(value, dict):
+        held = []
+        for sub in value:
+            held.extend(_withhold(value, sub, f"{path}.{sub}"))
+        return held
+    held_value = _holds_value(value)
+    mapping[key] = _emptied(value)
+    return [path] if held_value else []
+
+
+def _leaves(value: Any) -> Iterator[Any]:
+    """Every non-mapping value under `value`, for `verify`."""
+    if isinstance(value, dict):
+        for child in value.values():
+            yield from _leaves(child)
+    else:
+        yield value
+
+
+def _prune_ids(row: dict[str, Any], withheld: set[str]) -> list[str]:
     """Drop withheld components from a kept row's recorded connections.
+
+    Returns the file's paths this left empty, for `recorded_withheld`.
 
     A row's `connections` come from `ComponentFile.connection_ids`, which has
     already stripped the planned-edge tilde and sorted each reference into
@@ -290,20 +510,23 @@ def _prune_ids(row: dict[str, Any], withheld: set[str]) -> None:
     file's vocabulary, tildes and all, and the Component view shows it.
     """
     recorded = row.get("recorded")
-    blocks = [row.get("connections")]
-    if isinstance(recorded, dict):
-        blocks.append(recorded.get("connections"))
-    for connections in blocks:
+    file_block = recorded.get("connections") if isinstance(recorded, dict) else None
+    emptied = []
+    for connections in (row.get("connections"), file_block):
         if not isinstance(connections, dict):
             continue
         for key, refs in connections.items():
             if not isinstance(refs, list):
                 continue
-            connections[key] = [
+            kept = [
                 ref
                 for ref in refs
                 if not (isinstance(ref, str) and ref.lstrip("~").lower() in withheld)
             ]
+            connections[key] = kept
+            if connections is file_block and refs and not kept:
+                emptied.append(f"connections.{key}")
+    return emptied
 
 
 def _word(name: str) -> re.Pattern[str]:
@@ -347,6 +570,10 @@ ROW_FREE_TEXT: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("helm_charts", "last_changed"), ("subject",)),
     (("catalog",), ("name", "description")),
     (("environments", "*"), ("status_message", "openapi_title")),
+    # Written by the build, but quoting what other people wrote: a repository
+    # name, a reported version.
+    (("findings",), ("text",)),
+    (("environments", "*", "findings"), ("text",)),
     # The component file as written. Its prose is ours, but it is prose: a
     # note saying "calls jaeger on boot" is a mention, not a reference.
     (("recorded",), ("notes", "summary", "description")),
@@ -445,18 +672,36 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"do not relax the policy."
         )
     for row in payload.get("rows", []):
-        for name in policy.field_names:
-            if row.get(name):
-                raise click.ClickException(
-                    f"Withheld field `{name}` is still set on row "
-                    f"{row.get('id')!r}."
-                )
+        # What ALSO_WITHHELD adds too, so a change that sets one of those
+        # fields again after `apply` fails here rather than publishing it.
+        for name in _withheld_fields(policy.field_names):
+            for field in _row_fields_withheld_with(name):
+                if row.get(field):
+                    raise click.ClickException(
+                        f"Withheld field `{field}` is still set on row "
+                        f"{row.get('id')!r}."
+                    )
+            for mapping, key, path in _recorded_slots(row.get("recorded"), name):
+                if any(_holds_value(leaf) for leaf in _leaves(mapping[key])):
+                    raise click.ClickException(
+                        f"Withheld field `{name}` is still set in the component "
+                        f"file carried on row {row.get('id')!r}, at `{path}`."
+                    )
         for env, cell in row.get("environments", {}).items():
             for name in policy.environment_field_names:
-                if cell.get(name):
+                for key in _cell_keys_for(cell, name):
+                    if cell.get(key):
+                        raise click.ClickException(
+                            f"Withheld environment field `{key}` is still set on "
+                            f"{row.get('id')!r} / {env}."
+                        )
+        for name in policy.environment_field_names:
+            for mapping, key, path in _recorded_env_slots(row.get("recorded"), name):
+                if _holds_value(mapping[key]):
                     raise click.ClickException(
-                        f"Withheld environment field `{name}` is still set on "
-                        f"{row.get('id')!r} / {env}."
+                        f"Withheld environment field `{name}` is still set in the "
+                        f"component file carried on row {row.get('id')!r}, at "
+                        f"`{path}`."
                     )
 
 

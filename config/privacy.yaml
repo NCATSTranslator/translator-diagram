@@ -12,6 +12,12 @@
 # must not silently stop being withheld. tests/test_privacy.py enforces it.
 
 # Whole rows, dropped from the table and from overview.json.
+#
+# A withheld component's charts go with it, but only the charts it claims in
+# `identifiers.helm_chart`. A new chart upstream whose name contains a
+# withheld id as a word (`jaeger_v2`: `_` is not a letter or digit) is listed
+# by name among the unclaimed charts, and the build stops on it. If the chart
+# belongs to the withheld component, claim it in that component's file.
 components:
   - id: jaeger
     reason: >-
@@ -24,7 +30,16 @@ components:
       to someone integrating with Translator.
 
 # Row fields, emptied on every remaining row. Emptied rather than deleted:
-# overview.json's shape is a contract.
+# overview.json's shape is a contract. The same fact is emptied from the copy of
+# the component file a row carries, wherever the file keeps it, and the Component
+# view says "withheld" there rather than "checked: none".
+#
+# Some fields carry the same fact as others, and withholding one withholds them
+# all: naming `helm_chart`, `chart_names` or `helm_charts` empties all three,
+# and `helm_status` too, since the chart's name, or just that one exists,
+# would otherwise still be on the page. Name only the field you mean; the full
+# rule is ALSO_WITHHELD and FIELD_RECORDED_KEYS in
+# src/translator_diagram/privacy.py.
 fields:
   - name: helm_images
     reason: >-
@@ -45,7 +60,8 @@ fields:
 # the same time: only a field a cell actually read its version from belongs in
 # that map, which `helm_images` never was.
 
-# Per-environment cell fields. None today. The candidates if the health
+# Per-environment cell fields, emptied in the cells and in the component file's
+# `environments` block alike. None today. The candidates if the health
 # signals turn out to be too much are `uptime`, `http_status` and `status_url`
 # — see the checklist on PR #21 — and now six more that arrived with the
 # side drawer: `openapi_title`, `trapi_operations`, `asyncquery`, `paths_count`,

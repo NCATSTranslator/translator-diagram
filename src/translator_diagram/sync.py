@@ -11,6 +11,7 @@ happened and the run still succeeds, because "was this endpoint reachable at
 """
 
 import json
+from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -746,24 +747,65 @@ def _record_derived(
     return results
 
 
+# The one `unknown.yaml` status that means nobody has looked at a chart yet.
+# Every other status (catalog/README.md lists them) records a decision, and
+# `retired` is the one that says the chart is confirmed out of use.
+UNREVIEWED = "unattributed"
+# Reviewed, and waiting on a maintainer's decision; named in the summary.
+NEEDS_DECISION = "needs-decision"
+
+
+def chart_reviews(path: Path) -> dict[str, str] | None:
+    """The `helm_charts:` section of catalog/unknown.yaml, as chart → status.
+
+    None when the file is missing or is not YAML, so the command can say so
+    rather than call every chart unreviewed. Entries without a name are
+    skipped: the schema test in tests/test_component_files.py is what catches
+    those, and a summary line is the wrong place to fail on them.
+    """
+    loaded = read_yaml(path)
+    if loaded is None:
+        return None
+    return {
+        entry["name"]: str(entry.get("status") or UNREVIEWED)
+        for entry in loaded.get("helm_charts") or []
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+    }
+
+
 def _echo_matching_summary(
     components: list[ComponentFile],
     root: Path,
     by_smartapi: dict[str, dict[str, Any]],
     echo: Callable[[str], None],
+    reviews: dict[str, str] | None = None,
 ) -> None:
-    """The two lines that say what this sync could not attribute.
+    """The lines that say what this sync could not attribute.
 
     Printed even at zero, unlike the throttling warning: "no chart is
     unaccounted for" is a finding, and a line that appears only on bad news
     reads as a missing check on the good day.
+
+    translator-devops holds dozens of charts no component claims, most of
+    them old, so listing them all every run buried the one that mattered.
+    `unknown.yaml` records what has been decided about each (`reviews`),
+    and only the charts nobody has looked at are named: a new one upstream,
+    or one still `unattributed`. The page never lists them; this is a
+    maintainer's warning, not a finding to publish.
+
+    `reviews` of None means nobody passed the file, and the three chart lines
+    say "not checked" rather than reading it as empty: an empty file would
+    name every unclaimed chart as unreviewed and none as gone, a summary
+    `sync-components` never prints. `sync-components` refuses to run without
+    the file, and `tools/replay_sync.py` passes it.
     """
-    names = _chart_names(root)
-    unclaimed = unclaimed_charts(names, _cached_chart_meta(root, names), components)
-    echo(
-        f"Charts matching no component: {len(unclaimed)}"
-        + (f" ({', '.join(unclaimed)})" if unclaimed else "")
-    )
+    if reviews is None:
+        for prefix in ("Helm charts not yet reviewed",
+                       "Helm charts reviewed in catalog/unknown.yaml",
+                       "catalog/unknown.yaml charts no longer in translator-devops"):
+            echo(f"{prefix}: not checked, no unknown.yaml given")
+    else:
+        _echo_chart_reviews(components, root, reviews, echo)
 
     hits = list(by_smartapi.values())
     suggestions = []
@@ -783,6 +825,62 @@ def _echo_matching_summary(
     )
 
 
+def _echo_chart_reviews(
+    components: list[ComponentFile],
+    root: Path,
+    reviews: dict[str, str],
+    echo: Callable[[str], None],
+) -> None:
+    """The summary's three chart lines, read against `unknown.yaml`."""
+    names = _chart_names(root)
+    unclaimed = unclaimed_charts(names, _cached_chart_meta(root, names), components)
+    new = [name for name in unclaimed if name not in reviews]
+    unattributed = [name for name in unclaimed if reviews.get(name) == UNREVIEWED]
+    parts = []
+    if new:
+        parts.append(f"not in catalog/unknown.yaml: {', '.join(new)}")
+    if unattributed:
+        parts.append(f"{UNREVIEWED} in catalog/unknown.yaml: {', '.join(unattributed)}")
+    echo(
+        f"Helm charts not yet reviewed: {len(new) + len(unattributed)}"
+        + (f" ({'; '.join(parts)})" if parts else "")
+    )
+
+    # Counted by status. `needs-decision` is reviewed — someone knows what the
+    # chart is — but is waiting on a maintainer, so its charts are named as
+    # well: counted alone, a decision nobody takes drops out of sight.
+    reviewed = Counter(
+        reviews[name] for name in unclaimed
+        if name in reviews and reviews[name] != UNREVIEWED
+    )
+    waiting = [name for name in unclaimed if reviews.get(name) == NEEDS_DECISION]
+
+    tallies = [
+        f"{n} {status}" + (f": {', '.join(waiting)}" if status == NEEDS_DECISION else "")
+        for status, n in sorted(reviewed.items())
+    ]
+    echo(
+        f"Helm charts reviewed in catalog/unknown.yaml: {sum(reviewed.values())}"
+        + (f" ({'; '.join(tallies)})" if tallies else "")
+    )
+
+    # An entry whose chart has left the index: retire it, or delete it if
+    # it never existed. Not judged without an index, since a throttled or
+    # failed fetch would make every entry look gone.
+    if names:
+        gone = sorted(
+            name for name, status in reviews.items()
+            if name not in names and status != "retired"
+        )
+        echo(
+            f"catalog/unknown.yaml charts no longer in translator-devops: {len(gone)}"
+            + (f" ({', '.join(gone)})" if gone else "")
+        )
+    else:
+        echo("catalog/unknown.yaml charts no longer in translator-devops: "
+             "not checked, no chart index this run")
+
+
 def sync(
     components: list[ComponentFile],
     root: Path,
@@ -791,6 +889,7 @@ def sync(
     max_age: int = DEFAULT_MAX_AGE,
     workers: int = DEFAULT_WORKERS,
     echo: Callable[[str], None] = lambda _: None,
+    reviews: dict[str, str] | None = None,
 ) -> SyncReport:
     """Fetch everything the component files point at, into `root`.
 
@@ -981,6 +1080,17 @@ def sync(
         f"Helm charts in translator-devops: {charted}; "
         f"claimed by component files: {claimed}"
     )
+    # The other direction: a chart a component file records that the index
+    # does not list, a typo or a chart removed upstream. The page says the
+    # chart could not be read; this says which, for the data PR. Not judged
+    # without an index, for the same reason as the unknown.yaml line.
+    names = _chart_names(root)
+    if names:
+        missing = [chart for chart in _claimed_charts(components) if chart not in names]
+        echo(
+            f"Helm charts recorded in component files but not in translator-devops: "
+            f"{len(missing)}" + (f" ({', '.join(missing)})" if missing else "")
+        )
     # And now the matching problem itself, answered with evidence rather than
     # guessed at. Both lines are the sync's half of the data PR they ask for:
     # a chart nothing accounts for wants an entry in unknown.yaml, and a
@@ -988,7 +1098,7 @@ def sync(
     # file. Neither is written anywhere by this command — catalog/components/*.yaml and
     # unknown.yaml are hand-edited and test-enforced, and a fetcher that edited
     # them would be deciding what the maintainers decide.
-    _echo_matching_summary(components, root, by_smartapi, echo)
+    _echo_matching_summary(components, root, by_smartapi, echo, reviews)
 
     report.finished_at = now()
     manifest_path(root).write_text(

@@ -65,6 +65,17 @@ class TestParsing:
         none = _parse()
         assert none.helm_charts == [] and none.helm_chart is None
 
+    def test_helm_chart_null_is_not_an_absent_key(self):
+        # Both give no charts; only the null says somebody checked.
+        checked = _parse(identifiers={"helm_chart": None})
+        assert checked.helm_charts == [] and checked.helm_chart_none
+        assert not _parse().helm_chart_none
+        assert not _parse(identifiers={"helm_chart": "x"}).helm_chart_none
+
+    def test_kind_is_read_as_written(self):
+        assert _parse(kind="library").kind == "library"
+        assert _parse().kind is None
+
     def test_third_party_is_the_block_or_nothing(self):
         # Absent and null both read back as None: the dashboard shows the
         # block when there is one and says nothing otherwise.

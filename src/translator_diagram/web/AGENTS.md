@@ -160,15 +160,17 @@ Checked on c6b97a8 with Firefox 157: Overview light and dark and Map dark
 render.
 
 Shoot it narrow (`--window-size=760,1100`) and at the widths *between* the
-breakpoints. Measured in Chromium at every width from 1000 to 1700px on the
-redrawn table with every row collapsed, `div.tablewrap` overflows in two bands
-(issue #108): 1000–1022px and 1151–1185px, at most 35px over, where scrollbars
-overlay the page, and 1000–1037px and 1151–1200px, at most 50px over, where a
-classic 15px scrollbar takes its room. At 900px and below the environment
-columns run past the window, and the wrap scrolls at every width, so nothing is
-unreachable. With every row open nothing overflows at any of those widths, but
-with every third row open the two bands widen, to 1046px and 1204px with the
-classic scrollbar, and a third appears at 1401–1468px, at most 68px over.
+breakpoints. Measured in Chromium at every width from 1000 to 1700px on a sync
+from 2026-11-02 (the bands move with the data: an older cache measured up to
+50px on this table). With every row collapsed, `div.tablewrap` does not overflow
+where scrollbars overlay the page, and where a classic 15px scrollbar takes its
+room it overflows at 1000–1002, 1151–1165, 1300–1302 and 1401–1413px, at most
+15px over (issue #108). At 900px and below the environment columns run past the
+window, and the wrap scrolls at every width, so nothing is unreachable. With
+every row open only 1401–1408px overflows, by 8px, with the classic scrollbar.
+With every third row open the classic scrollbar's bands reach 1011, 1196, 1302
+and 1499px, at most 99px over, and overlaid scrollbars overflow at 1151–1181 and
+1401–1484px.
 Three rules in `table.css` keep the
 all-open case clean, each written where it applies: the Owner
 column's labels wrap between 800 and 1150px, a host label longer than its
@@ -181,7 +183,7 @@ both are gone. The overflow is not visible in a screenshot: measure
 `tools/shoot.py --measure` does, always with the classic scrollbar, the worse
 of the two. Its `KNOWN_OVERFLOW` and `KNOWN_OVERFLOW_MAX` still hold the earlier
 table's 1500–1544px band, which this one does not have, so it exits 1 on the
-two bands above until #108 settles them. At 760px the Map's EDGES legend still
+bands above until #108 settles them. At 760px the Map's EDGES legend still
 sits over the Translator UI / Node Annotator row.
 
 Serve the build over HTTP rather than opening `file://`: Map export and other
@@ -270,12 +272,28 @@ when that suite passes.
 make a point about drift, so someone looking up one component found it missing
 from a page that never said it was filtered. Drift is still the first thing the
 page says, in the sync panel's shares. The views (`all`, `differ`, `known`,
-`none`, `unreachable`, `unregistered`, `no-smartapi`) live in `SHOW_VIEWS` in
-`table.js`, listed in that order so the default reads first, with
+`none`, `unreachable`, `unregistered`, `no-smartapi`, `no-helm`) live in
+`SHOW_VIEWS` in `table.js`, listed in that order so the default reads first, with
 `DEFAULT_VIEW` naming it. `differ` means any of the three tinted axes, not
 versions alone. It replaced a "Drift only" toggle rather than joining it: two
 controls that select the same rows cannot be told apart by a reader. The last
-three are the complements of the sync panel's shares, which link to them.
+four are the complements of the sync panel's shares, which link to them.
+
+**The Helm chart column is `drop-lg`, the only column that is.** It hides
+at 1520px and below, and it is the first column to go. It was tried at two
+other breakpoints first:
+
+- `drop-sm`, like SmartAPI. The two together overflowed the collapsed
+  table at 1160–1280px (`tools/shoot.py --measure`).
+- `drop-md`, with Repository. That passed `--measure`, which measures with
+  every row collapsed. But an open row widens Repository (release chips)
+  and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
+  with every third row open.
+
+Measure a new column with rows open as well as collapsed: `?expand=` with
+every id, and with every third one. `no-helm` still filters at any width. Its
+`not known` is the muted `why` style, with no dot or warning colour: it is
+something the page has not been told, not a fault.
 
 **The table is a tinted board, and it was chosen over two others.** Three
 directions were mocked up over the real payload and compared side by side: a
@@ -288,8 +306,9 @@ once the choice was made (the commit that deleted them says why), and their
 shared cell model moved into `core.js` as `TD.cell`. Two rules in the tint:
 a lone deployment is not tinted "same", because it agrees with nobody; and an
 absence the page is sure of (no such host, no server listed, not a hosted
-service) is left white, while "no address on file" — the page's own gap — is
-grey.
+service) is left white, while the page's own gap is grey: no address on file,
+an address it could not confirm, or a host it never checked. The light green
+"up, no version" needs a host that answered; a null `reachable` is grey.
 
 **The expanded row's label sits beside the environments, not in the first
 column.** It is written into every non-environment cell and CSS shows the
@@ -341,7 +360,17 @@ table as it was before the click.
 **The picker is a native `<select>`.** Twenty-seven components in stage
 groups, found by typing: the browser's own control does type-to-find, the
 keyboard and a phone's picker, and `TD.ui.listbox` would have had to be
-taught all three.
+taught all three. So `TD.component.render` redraws around it rather than
+replacing it, because a replaced `<select>` loses focus after one arrow key
+and forgets a half-typed name. For the same reason, picker changes less than a
+second apart share one history entry, so a keyboard walk through the list is
+one Back rather than one per component.
+
+**A published page can say "withheld".** `privacy.apply` lists what it emptied
+out of a component's own file in the row's `recorded_withheld`. The Recorded
+section and the Connections section read it, because the format's `[]` means
+"checked, there are none", and six components' `calls: [jaeger]` is pruned to
+exactly that.
 
 **The SmartAPI column says what to do, not whether a record exists.** It
 used to print "registered" for every record and draw the registry's

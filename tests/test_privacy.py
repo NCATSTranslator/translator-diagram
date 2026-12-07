@@ -2,12 +2,13 @@
 
 import json
 import pathlib
+import re
 
 import click
 import pytest
 
 from tests.dashboard_helpers import _Probes
-from translator_diagram.components import ComponentFile
+from translator_diagram.components import ComponentFile, parse_component
 from translator_diagram.dashboard import build_payload
 from translator_diagram.files import manifest_path
 from translator_diagram.privacy import (
@@ -206,6 +207,233 @@ class TestApply:
         kept, _ = apply(rows, _policy(fields=["notes"]))
         assert kept[0]["recorded"]["notes"] is None
 
+    def test_a_list_pruned_to_nothing_is_listed_as_withheld(self):
+        """The file says `calls: [jaeger]`. Once pruned that is `[]`, which in
+        this format means "checked, there are none", and that is not what the
+        file says. A list the file really wrote empty is not listed, and nor
+        is one that still has something left in it."""
+        rows = [
+            {
+                "id": "keep",
+                "recorded": {
+                    "connections": {
+                        "calls": ["~drop"],
+                        "gets_results_from": ["drop", "other"],
+                        "externals": [],
+                    },
+                },
+                "environments": {},
+            },
+            {"id": "drop", "environments": {}},
+        ]
+        kept, _ = apply(rows, _policy(components=["drop"]))
+        assert kept[0]["recorded"]["connections"]["calls"] == []
+        assert kept[0]["recorded_withheld"] == ["connections.calls"]
+
+    def test_a_withheld_field_is_emptied_wherever_the_file_keeps_it(self):
+        """Not only a top-level key: most of the file's identifiers sit one
+        block down, and some of its keys are spelled differently from the row
+        field that carries them."""
+        rows = [
+            {
+                "id": "keep",
+                "infores": "infores:keep",
+                "docs": [{"url": "https://docs/"}],
+                "recorded": {
+                    "identifiers": {"infores": "infores:keep", "smartapi": "abc"},
+                    "documentation": [{"url": "https://docs/", "kind": "wiki"}],
+                },
+                "environments": {},
+            },
+        ]
+        kept, _ = apply(rows, _policy(fields=["infores", "docs"]))
+        recorded = kept[0]["recorded"]
+        assert recorded["identifiers"] == {"infores": None, "smartapi": "abc"}
+        assert recorded["documentation"] == []
+        assert kept[0]["recorded_withheld"] == ["documentation", "identifiers.infores"]
+
+    def test_an_environment_field_is_emptied_in_the_file_too(self):
+        rows = [
+            {
+                "id": "keep",
+                "recorded": {
+                    "environments": {
+                        "ci": {"url": "https://ci/", "location": "ITRB"},
+                        "prod": {"url": "https://prod/"},
+                    },
+                },
+                "environments": {"ci": {"url": "https://ci/"}},
+            },
+        ]
+        kept, _ = apply(rows, _policy(environment_fields=["url"]))
+        envs = kept[0]["recorded"]["environments"]
+        assert envs == {"ci": {"url": None, "location": "ITRB"}, "prod": {"url": None}}
+        assert kept[0]["recorded_withheld"] == [
+            "environments.ci.url",
+            "environments.prod.url",
+        ]
+
+    def test_withholding_a_block_keeps_its_absent_and_null_keys_truthful(self):
+        """Replacing the block with `{}` would turn a key the file wrote as
+        null into "not recorded". Only what held a value reads as withheld."""
+        rows = [
+            {
+                "id": "keep",
+                "endpoints": {"openapi": "openapi.json", "status": None},
+                "recorded": {"endpoints": {"openapi": "openapi.json", "status": None}},
+                "environments": {},
+            },
+        ]
+        kept, _ = apply(rows, _policy(fields=["endpoints"]))
+        assert kept[0]["recorded"]["endpoints"] == {"openapi": None, "status": None}
+        assert kept[0]["recorded_withheld"] == ["endpoints.openapi"]
+
+    def test_a_row_field_holding_a_file_value_takes_it_out_of_the_file(self, tmp_path):
+        """Every row field that carries something the file says, whatever the
+        two are called. The file fills every key the schema allows, so a new
+        one fails here until `_recorded_slots` can find it, and a new row field
+        fails until `FIELD_RECORDED_KEYS` names the key it reads."""
+        schema = json.loads(
+            pathlib.Path("catalog/schema/component.schema.json").read_text()
+        )
+        raw = {
+            "id": "svc",
+            "name": "Name-zz01",
+            "owner": "Owner-zz02",
+            "summary": "Summary-zz03",
+            "description": "Description-zz04",
+            "component_type": "KP",
+            # An enum, like component_type, so it cannot carry a marker. No
+            # row field reads it yet; one that does needs a marked check.
+            "kind": "service",
+            "third_party": {"software": "Software-zz05", "url": "https://zz06.example/"},
+            "refactor_status": "Status-zz07",
+            "layer": "Layer-zz08",
+            "part_of": "Part-zz09",
+            "hosted_at": "Host-zz10",
+            "identifiers": {
+                "infores": "infores:zz11",
+                "smartapi": "zz12",
+                "helm_chart": "chart-zz13",
+                "translator_all_wiki": "wiki-zz14",
+                "otel_services": ["otel-zz15"],
+            },
+            "itrb": {"app": "app-zz16", "group": "group-zz17"},
+            "connections": {
+                "gets_results_from": ["from-zz18"],
+                "calls": ["calls-zz19"],
+                "externals": [{"direction": "in", "name": "ext-zz20"}],
+            },
+            "repositories": [{"url": "https://zz21.example/", "role": "source"}],
+            "documentation": [{"url": "https://zz22.example/", "kind": "wiki"}],
+            "endpoints": {"openapi": "zz23.json", "status": "zz24"},
+            "examples": [{"description": "Example-zz28", "path": "zz29"}],
+            "environments": {"ci": {"url": "https://zz25.example/", "location": "zz26"}},
+            "diagram": {"ubiquitous": True, "hide": True},
+            "notes": "Notes-zz27",
+        }
+        assert set(raw) == set(schema["properties"])
+        row = build_rows(
+            [parse_component(raw)], _Probes(tmp_path).build(counts={})
+        )[0]
+        carrying = [
+            key
+            for key, value in row.items()
+            if key not in ("id", "recorded") and "zz" in json.dumps(value)
+        ]
+        assert "repository" in carrying and "chart_names" in carrying
+        for field in carrying:
+            fresh = json.loads(json.dumps(row))
+            before = {
+                value
+                for value in re.findall(r"zz\d\d", json.dumps(row[field]))
+                if value in json.dumps(raw)
+            }
+            kept, _ = apply([fresh], _policy(fields=[field]))
+            left = json.dumps(kept[0]["recorded"])
+            if field == "environments":
+                # A cell's document URL is built from the file's shared
+                # `endpoints` paths, which are a row field of their own and
+                # say nothing about any one environment.
+                before -= {"zz23", "zz24"}
+            if field == "findings":
+                # Sentences the build wrote, one of which quotes a service name.
+                # Withholding the sentences does not withhold the identifier.
+                before -= {"zz15"}
+            assert not [value for value in before if value in left], field
+            verify({"rows": kept}, _policy(fields=[field]))
+
+    def test_row_fields_reading_one_file_key_are_withheld_together(self):
+        """Withholding the names and leaving `otel_presence` would publish
+        every one of them, as the Component view's Telemetry fact."""
+        rows = [
+            {
+                "id": "keep",
+                "otel_services": ["svc"],
+                "otel_presence": [{"service": "svc", "seen_in": ["ci"]}],
+                "helm_chart": "chart",
+                "chart_names": ["chart"],
+                "helm_charts": [{"chart": "chart"}],
+                "environments": {},
+            },
+        ]
+        kept, report = apply(rows, _policy(fields=["otel_services", "helm_chart"]))
+        assert kept[0]["otel_presence"] == []
+        assert kept[0]["chart_names"] == [] and kept[0]["helm_charts"] == []
+        # The page names what was asked for, not what came with it.
+        assert report.fields == ("otel_services", "helm_chart")
+
+    def test_a_finding_quoting_a_withheld_value_goes_too(self):
+        def finding(text):
+            return {"key": "k", "severity": "warning", "about": "row", "text": text}
+
+        rows = [
+            {
+                "id": "keep",
+                "otel_services": ["svc-name"],
+                "findings": [
+                    finding("telemetry name svc-name has been seen by no collector"),
+                    finding("hosted at ITRB with no chart in translator-devops"),
+                ],
+                "environments": {
+                    "ci": {
+                        "biolink": "4.2.1",
+                        "biolink_source": "status",
+                        "biolink_declared": "4.2.0",
+                        "findings": [finding("loads Biolink 4.2.1 but its API document declares 4.2.0")],
+                    },
+                    "prod": {"findings": [finding("serves a web page")]},
+                },
+            },
+        ]
+        kept, _ = apply(rows, _policy(fields=["otel_services"], environment_fields=["biolink"]))
+        row = kept[0]
+        assert [f["text"] for f in row["findings"]] == [
+            "hosted at ITRB with no chart in translator-devops"
+        ]
+        ci = row["environments"]["ci"]
+        # Absent when empty, as a finding list always is.
+        assert "findings" not in ci
+        assert (ci["biolink"], ci["biolink_source"], ci["biolink_declared"]) == (None, None, None)
+        assert row["environments"]["prod"]["findings"][0]["text"] == "serves a web page"
+
+    def test_a_withheld_id_in_a_finding_is_scrubbed_not_fatal(self):
+        """`unreleased` quotes a repository's name, which is not ours to edit."""
+        rows = [
+            {
+                "id": "keep",
+                "environments": {
+                    "ci": {"findings": [{"text": "1.0 matches no release of org/jaeger"}]}
+                },
+            },
+            {"id": "jaeger", "environments": {}},
+        ]
+        kept, report = apply(rows, _policy(components=["jaeger"]))
+        text = kept[0]["environments"]["ci"]["findings"][0]["text"]
+        assert text == "1.0 matches no release of org/…"
+        assert report.mentions == 1
+        verify({"rows": kept}, _policy(components=["jaeger"]))
+
     def test_a_mention_in_free_text_is_scrubbed_and_counted(self):
         """Third-party prose we cannot edit at the source: a note, a registry
         description, a release title. A withheld id as a word there must not
@@ -285,6 +513,53 @@ class TestApply:
         kept, report = apply(rows, _policy(components=["ars"]))
         assert kept[0]["notes"] == "Two parsers and a guide."
         assert report.mentions == 0
+
+
+class TestWithholdingTheChartNames:
+    """`helm_chart` and `chart_names` carry the same names as `helm_charts`,
+    and `helm_status` says whether there is one at all."""
+
+    def _row(self, tmp_path):
+        probes = _Probes(tmp_path)
+        probes.chart_index(["chart-zz13"])
+        probes.chart("chart-zz13", chart="name: chart-zz13\nversion: 1.0.0\n")
+        component = parse_component({
+            "id": "svc", "name": "svc", "owner": "X",
+            "identifiers": {"helm_chart": "chart-zz13"},
+        })
+        row = build_rows([component], probes.build(counts={}))[0]
+        assert row["helm_status"] == "recorded" and row["helm_charts"]
+        return row
+
+    @pytest.mark.parametrize("field", ["helm_chart", "chart_names"])
+    def test_withholding_the_names_withholds_that_there_is_one(self, tmp_path, field):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=[field]))
+        row = kept[0]
+        assert row["helm_chart"] is None
+        assert row["chart_names"] == [] and row["helm_charts"] == []
+        # Left as `recorded`, the Helm column would still say translator-devops.
+        assert row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_detail_blocks_withholds_the_names(self, tmp_path):
+        # Each block names its chart, and the copy of the component file on
+        # the row already loses `helm_chart` here, so the table must too.
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_charts"]))
+        row = kept[0]
+        assert row["helm_charts"] == [] and row["chart_names"] == []
+        assert row["helm_chart"] is None and row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_status_alone_keeps_the_names(self, tmp_path):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_status"]))
+        row = kept[0]
+        assert row["helm_status"] is None
+        assert row["chart_names"] == ["chart-zz13"]
+
+    def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
+        kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
+                        _policy(fields=["helm_chart"]))
+        assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
 
 
 class TestThePolicyMustStillMatchTheData:
@@ -507,12 +782,57 @@ class TestVerify:
         with pytest.raises(click.ClickException, match="still set on row"):
             verify(payload, _policy(fields=["helm_version"]))
 
+    def test_a_field_also_withheld_that_survived_is_caught(self):
+        # The policy names helm_chart; helm_status goes with it, and a
+        # `recorded` left behind would still put the chart on the page.
+        payload = {"rows": [{"id": "keep", "helm_chart": None, "helm_status": "recorded"}]}
+        with pytest.raises(click.ClickException, match="`helm_status` is still set"):
+            verify(payload, _policy(fields=["helm_chart"]))
+
     def test_an_environment_field_that_survived_is_caught(self):
         payload = {
             "rows": [{"id": "keep", "environments": {"ci": {"uptime": "pass"}}}]
         }
         with pytest.raises(click.ClickException, match="still set on"):
             verify(payload, _policy(environment_fields=["uptime"]))
+
+    def test_a_row_field_saying_the_same_thing_is_caught(self):
+        payload = {"rows": [{"id": "keep", "otel_presence": [{"service": "svc"}]}]}
+        with pytest.raises(click.ClickException, match="otel_presence"):
+            verify(payload, _policy(fields=["otel_services"]))
+
+    def test_a_cell_key_spelled_after_a_withheld_one_is_caught(self):
+        payload = {
+            "rows": [{"id": "keep", "environments": {"ci": {"biolink_declared": "4.2.0"}}}]
+        }
+        with pytest.raises(click.ClickException, match="biolink_declared"):
+            verify(payload, _policy(environment_fields=["biolink"]))
+
+    def test_a_field_surviving_in_the_component_file_is_caught(self):
+        payload = {
+            "rows": [
+                {
+                    "id": "keep",
+                    "infores": None,
+                    "recorded": {"identifiers": {"infores": "infores:keep"}},
+                }
+            ]
+        }
+        with pytest.raises(click.ClickException, match="identifiers.infores"):
+            verify(payload, _policy(fields=["infores"]))
+
+    def test_an_environment_field_surviving_in_the_file_is_caught(self):
+        payload = {
+            "rows": [
+                {
+                    "id": "keep",
+                    "recorded": {"environments": {"ci": {"url": "https://ci/"}}},
+                    "environments": {"ci": {"url": None}},
+                }
+            ]
+        }
+        with pytest.raises(click.ClickException, match="environments.ci.url"):
+            verify(payload, _policy(environment_fields=["url"]))
 
     def test_the_real_public_build_verifies(self):
         """What `build-dashboard` does before it writes, on real data."""
