@@ -267,9 +267,10 @@ and the page shows what was reachable.
 act on rather than for the page. For the Helm charts in translator-devops
 that no component claims, it reads `catalog/unknown.yaml` and names only the
 ones nobody has reviewed: a chart that is not listed there yet, or one still
-`unattributed`. The reviewed ones are counted by status, and an entry whose
-chart has left translator-devops is named so it can be retired. Most of
-those charts are old, so the page shows none of them;
+`unattributed`. The reviewed ones are counted by status, with the
+`needs-decision` ones named too, since each waits on a maintainer; and an
+entry whose chart has left translator-devops is named so it can be retired.
+Most of those charts are old, so the page shows none of them;
 [`catalog/README.md`](catalog/README.md#unknownyaml) says how to record a
 review.
 

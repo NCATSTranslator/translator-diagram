@@ -269,8 +269,10 @@ translator-devops that no component claims and that is either missing from
 `helm_charts:` or still `unattributed`. Reviewing one means giving it an entry
 with whichever other status fits. Use `retired` once someone confirms it is no
 longer deployed: most of the unclaimed charts are old, and `retired` is the
-record that they were checked. The sync also names an entry whose chart has
-left translator-devops, which usually wants `retired` too.
+record that they were checked. A `needs-decision` chart counts as reviewed,
+but the sync names it among the reviewed ones until someone decides. The sync
+also names an entry whose chart has left translator-devops, which usually
+wants `retired` too.
 
 To find a chart's sheet row, compare the chart directory with the sheet's
 `ITRB App Name` column rather than its `Helm chart` column. For an

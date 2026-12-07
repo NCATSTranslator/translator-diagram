@@ -683,6 +683,8 @@ def _record_derived(
 # Every other status (catalog/README.md lists them) records a decision, and
 # `retired` is the one that says the chart is confirmed out of use.
 UNREVIEWED = "unattributed"
+# Reviewed, and waiting on a maintainer's decision; named in the summary.
+NEEDS_DECISION = "needs-decision"
 
 
 def chart_reviews(path: Path) -> dict[str, str] | None:
@@ -776,14 +778,22 @@ def _echo_chart_reviews(
         + (f" ({'; '.join(parts)})" if parts else "")
     )
 
+    # Counted by status. `needs-decision` is reviewed — someone knows what the
+    # chart is — but is waiting on a maintainer, so its charts are named as
+    # well: counted alone, a decision nobody takes drops out of sight.
     reviewed = Counter(
         reviews[name] for name in unclaimed
         if name in reviews and reviews[name] != UNREVIEWED
     )
+    waiting = [name for name in unclaimed if reviews.get(name) == NEEDS_DECISION]
+
+    tallies = [
+        f"{n} {status}" + (f": {', '.join(waiting)}" if status == NEEDS_DECISION else "")
+        for status, n in sorted(reviewed.items())
+    ]
     echo(
         f"Helm charts reviewed in catalog/unknown.yaml: {sum(reviewed.values())}"
-        + (f" ({', '.join(f'{n} {status}' for status, n in sorted(reviewed.items()))})"
-           if reviewed else "")
+        + (f" ({'; '.join(tallies)})" if tallies else "")
     )
 
     # An entry whose chart has left the index: retire it, or delete it if

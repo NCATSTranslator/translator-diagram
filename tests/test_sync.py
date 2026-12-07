@@ -590,7 +590,7 @@ class TestTheMatchingSummary:
         )
         assert self._line(lines, "Helm charts reviewed in") == (
             "Helm charts reviewed in catalog/unknown.yaml: 3 "
-            "(1 needs-decision, 1 out-of-scope, 1 retired)"
+            "(1 needs-decision: pending; 1 out-of-scope; 1 retired)"
         )
 
     def test_an_entry_whose_chart_left_upstream_is_named(self, tmp_path):
