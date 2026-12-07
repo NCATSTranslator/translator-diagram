@@ -92,6 +92,15 @@ test("the figures are shares with honest denominators, each naming a view", () =
   assert.deepEqual(f.sources, ["3 from its API document", "1 from nowhere"]);
 });
 
+test("the Helm share counts the rows its no-helm view lists", () => {
+  // An absent or unknown helm_status is in the view, so it is in the count;
+  // a withheld one (null) is in neither.
+  const rows = [{ helm_status: "recorded" }, {}, { helm_status: "somewhere-new" },
+    { helm_status: null }, { helm_status: "none-expected" }];
+  const helm = summary.figures({ rows }).shares.find((s) => s.view === "no-helm");
+  assert.deepEqual([helm.n, helm.of], [1, 3]);
+});
+
 test("the figures leave out a share with nothing to count", () => {
   const f = summary.figures({ rows: [] });
   assert.deepEqual(f.shares, []);

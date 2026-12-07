@@ -588,6 +588,7 @@
     const deployed = cells.filter((c) => c.m.deployed);
     const probed = deployed.filter((c) => c.m.reach);
     const onRecord = deployed.filter((c) => c.row.smartapi);
+    const helmKeys = rows.map((r) => helmStatus(r).key);
     const share = (label, n, of, view) => ({ label, n, of, view });
     const counts = data.sync_counts || {};
     const tally = data.source_tally || {};
@@ -605,9 +606,11 @@
           onRecord.filter((c) => !c.m.flags.unregistered).length, onRecord.length, "unregistered"),
         share("components with a SmartAPI record",
           rows.filter((r) => r.smartapi_record).length, rows.length, "no-smartapi"),
+        // Classified as the column and the no-helm view classify them, so a
+        // row the view lists is always in the count its link stands for.
         share("deployed components with a public Helm chart",
-          rows.filter((r) => r.helm_status === "recorded").length,
-          rows.filter((r) => ["recorded", "none-in-devops"].includes(r.helm_status)).length,
+          helmKeys.filter((key) => key === "recorded").length,
+          helmKeys.filter((key) => key === "recorded" || key === "none-in-devops").length,
           "no-helm"),
         share("components running the same version everywhere",
           rows.filter((r) => !envs.some((env) => cellModel(r, env).drift.length)).length,
