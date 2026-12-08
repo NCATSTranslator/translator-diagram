@@ -107,11 +107,18 @@
   function visibleRows() {
     const s = state();
     const needle = (s.q || "").trim().toLowerCase();
+    // `babel:2025sep1`, as a releases-summary Show link writes it, is the
+    // rows that summary counted, not a text search: the text would also find
+    // 2025sep10, or a component whose own version happens to match.
+    const release = TD.summary.releaseQuery(s.q, TD.DATA.data_axes);
+    const matches = release
+      ? (row) => TD.ENVS.some((env) => TD.summary.releaseOn(row, env, release.axis) === release.version)
+      : (row) => !needle || haystack(row).includes(needle);
     const owners = s.owner || [];
     return (TD.DATA.rows || [])
       .filter((row) => !owners.length || owners.indexOf(row.owner) >= 0)
       .filter((SHOW_VIEWS[s.versions] || SHOW_VIEWS[DEFAULT_VIEW]).test)
-      .filter((row) => !needle || haystack(row).includes(needle));
+      .filter(matches);
   }
 
   /* --- Cells --------------------------------------------------------------- */
@@ -437,7 +444,8 @@
      opens into a table: the line says "Babel: 2026jul22 (dev), 2025sep1
      (ci, test, prod)" and the table, in babel-validation's shape, has a row
      per release and a column per environment with the number of components
-     on it there (hover for which), and a Show link that searches for it.
+     on it there (hover for which), and a Show link that searches for it as
+     `<axis>:<release>`, which lists exactly the components counted.
      Takes the model from TD.summary.axes and the environments, so a test
      can drive it without a document. */
   function axesHtml(strip, envs) {
@@ -455,7 +463,8 @@
         }).join("");
         return `<tr><th scope="row"><span class="v data"><span class="ax">${esc(a.label)}</span> ${
           esc(v.version)}</span></th>${cells}<td class="show"><a href="?q=${
-          encodeURIComponent(v.version)}" data-q="${esc(v.version)}">Show</a></td></tr>`;
+          encodeURIComponent(`${a.axis}:${v.version}`)}" data-q="${esc(`${a.axis}:${v.version}`)}" aria-label="Show components on ${
+          esc(a.label)} ${esc(v.version)}">Show</a></td></tr>`;
       }).join("")).join("");
     return `<details class="axes"><summary><span class="axsum">${line}</span></summary>
       <table class="axt"><thead>${head}</thead><tbody>${rows}</tbody></table></details>`;

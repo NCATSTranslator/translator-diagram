@@ -98,7 +98,8 @@ test("the axes strip lists each release seen, in version order, with where it is
     environments: ["dev", "ci", "test", "prod"],
     data_axes: { babel: "Babel", biolink: "Biolink", graph: "Translator Graph" },
     rows: [
-      { id: "nn", environments: { ci: on("2025sep1"), test: on("2025sep1"), prod: { deployed: false } } },
+      // A value left on a cell that is not deployed is not a release in prod.
+      { id: "nn", environments: { ci: on("2025sep1"), test: on("2025sep1"), prod: { deployed: false, babel: "2025sep1" } } },
       { id: "nr", environments: { ci: on("2025sep1", { biolink: "master" }), prod: on("2025sep1", { biolink: "master" }) } },
       { id: "redis", environments: { dev: on("2026jul22", { biolink: "v4.4.3" }) } },
       { id: "gandalf", environments: { dev: { deployed: true, version: "1", biolink: "4.4.2", biolink_source: "openapi" } } },
@@ -113,6 +114,25 @@ test("the axes strip lists each release seen, in version order, with where it is
   ]);
   assert.deepEqual(strip[1].versions.map((v) => v.version), ["4.4.2", "master", "v4.4.3"]);
   assert.deepEqual(summary.axes({ rows: [] }), []);
+});
+
+test("the axes strip reads the axes of the payload it is given, not the page's", () => {
+  // No TD.boot here: an axis the page's own payload lacks is still counted.
+  const strip = summary.axes({
+    environments: ["ci"], data_axes: { newaxis: "New" },
+    rows: [{ id: "x", environments: { ci: { deployed: true, newaxis: "r1" } } }],
+  });
+  assert.deepEqual(strip, [{ axis: "newaxis", label: "New", versions: [{ version: "r1", envs: [{ env: "ci", ids: ["x"] }] }] }]);
+});
+
+test("a release search is <axis>:<release> on an axis the payload has", () => {
+  const axes = { babel: "Babel", biolink: "Biolink" };
+  assert.deepEqual(summary.releaseQuery("babel:2025sep1", axes), { axis: "babel", version: "2025sep1" });
+  assert.deepEqual(summary.releaseQuery(" Biolink: v4.4.3 ", axes), { axis: "biolink", version: "v4.4.3" });
+  // An infores id is an ordinary search, and so is an axis with no release yet.
+  assert.equal(summary.releaseQuery("infores:arax", axes), null);
+  assert.equal(summary.releaseQuery("babel:", axes), null);
+  assert.equal(summary.releaseQuery("2025sep1", axes), null);
 });
 
 test("the Helm share counts the rows its no-helm view lists", () => {

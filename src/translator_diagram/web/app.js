@@ -315,16 +315,19 @@
       if (sync.open && !sync.contains(event.target)) sync.open = false;
     });
 
-    // A release in the strip is a search for it. The href is real too, so a
-    // middle-click opens the same list in a new tab.
+    // A release in the summary is a search for it, with the Owner and Show
+    // filters back at their defaults: the counts are over every component,
+    // and a filter left on would list fewer than the number clicked. The
+    // href is real and carries no filter either, so a middle-click opens
+    // the same rows in a new tab. Sort and open rows stay: they change the
+    // order, not which rows.
     const axes = document.querySelector(".axes");
     if (axes) {
       axes.addEventListener("click", (event) => {
         const link = event.target.closest("a[data-q]");
         if (!link) return;
         event.preventDefault();
-        search.value = link.dataset.q;
-        TD.commit({ q: link.dataset.q });
+        TD.navigate({ view: "overview", q: link.dataset.q, owner: [], versions: TD.table.DEFAULT_VIEW });
       });
     }
 

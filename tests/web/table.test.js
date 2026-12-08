@@ -313,8 +313,27 @@ test("the releases summary is a line that opens into a releases × environments 
   assert.match(html, /<summary><span class="axsum"><b>Babel<\/b>: 2025sep1 \(ci, prod\), 2026jul22 \(dev\) · <b>Biolink<\/b>: v4\.4\.3 \(dev\)<\/span><\/summary>/);
   assert.match(html, /<thead><tr><th>Release<\/th><th>dev<\/th><th>ci<\/th><th>prod<\/th><th><\/th><\/tr><\/thead>/);
   assert.match(html, /<tr class="axband"><th colspan="5">Babel<\/th><\/tr>/);
-  assert.match(html, /<span class="ax">Babel<\/span> 2025sep1<\/span><\/th><td><span class="dash">—<\/span><\/td><td class="n" title="nn, nr">2<\/td><td class="n" title="nr">1<\/td><td class="show"><a href="\?q=2025sep1" data-q="2025sep1">Show<\/a><\/td>/);
+  assert.match(html, /<span class="ax">Babel<\/span> 2025sep1<\/span><\/th><td><span class="dash">—<\/span><\/td><td class="n" title="nn, nr">2<\/td><td class="n" title="nr">1<\/td><td class="show"><a href="\?q=babel%3A2025sep1" data-q="babel:2025sep1" aria-label="Show components on Babel 2025sep1">Show<\/a><\/td>/);
   assert.equal(table.axesHtml([], ["dev"]), "");
+});
+
+test("a release search lists exactly the rows the summary counted", () => {
+  const on = (babel) => ({ deployed: true, version: "1", babel });
+  const rows = [
+    { id: "a", name: "A", owner: "X", environments: { ci: on("2025sep1") } },
+    { id: "b", name: "B", owner: "X", environments: { ci: on("2025sep10") } },
+    // Its own version matches the text, and it runs no Babel at all.
+    { id: "c", name: "C", owner: "X", environments: { ci: { deployed: true, version: "2025sep1" } } },
+    { id: "d", name: "D", owner: "X", environments: { prod: { deployed: false, babel: "2025sep1" } } },
+  ];
+  TD.boot({ rows, environments: ["ci", "prod"], data_axes: { babel: "Babel" } });
+  TD.state = { ...TD.url.defaults(), q: "babel:2025sep1" };
+  const counted = TD.summary.axes(TD.DATA)[0].versions.find((v) => v.version === "2025sep1");
+  assert.deepEqual(counted.envs, [{ env: "ci", ids: ["a"] }]);
+  assert.deepEqual(table.visibleRows().map((row) => row.id), ["a"]);
+  // The words alone are still a text search, and find all four.
+  TD.state.q = "2025sep1";
+  assert.deepEqual(table.visibleRows().map((row) => row.id), ["a", "b", "c", "d"]);
 });
 
 test("row-level findings sit after the name, and the tooltip lists one anchor's findings", () => {

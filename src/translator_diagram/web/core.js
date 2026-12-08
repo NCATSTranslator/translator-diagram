@@ -748,6 +748,32 @@
     };
   }
 
+  /* The release a component runs on, on one data axis in one environment, or
+     "" for none. Only a deployed cell counts: a value left on a cell that is
+     not deployed says nothing about what runs there. Read straight off the
+     cell rather than through cellModel, whose axes come from TD.DATA, so it
+     answers for whatever payload it is handed. The summary's counts and the
+     search its Show links run both read this, so they cannot disagree. */
+  function releaseOn(row, env, axis) {
+    const cell = ((row || {}).environments || {})[env] || {};
+    if (!cell.deployed) return "";
+    const value = cell[axis];
+    return value == null || value === "" ? "" : String(value);
+  }
+
+  /* A search for one release, `<axis>:<release>` as the Show links write it,
+     parsed against the axes the payload has; null for any other search, so
+     `infores:...` stays an ordinary one. The release is matched exactly,
+     case and all: `babel:2025sep1` is not `babel:2025sep10`, and the summary
+     counts `v4.4.3` and `V4.4.3` apart. */
+  function releaseQuery(q, labels) {
+    const match = /^\s*([^:\s]+):(.+)$/.exec(q || "");
+    if (!match) return null;
+    const axis = match[1].toLowerCase();
+    const version = match[2].trim();
+    return Object.hasOwn(labels || DEFAULT_AXES, axis) && version ? { axis, version } : null;
+  }
+
   /* Per data axis, every release seen on the platform and where it is: the
      environments, and the components in each. This is the flow read
      directly — a Babel release in dev alone has not moved yet; one in ci,
@@ -764,10 +790,10 @@
       const byVersion = new Map();
       for (const row of rows) {
         for (const env of envs) {
-          const found = cellModel(row, env).data.find((d) => d.axis === axis);
-          if (!found) continue;
-          if (!byVersion.has(found.version)) byVersion.set(found.version, new Map(envs.map((e) => [e, []])));
-          byVersion.get(found.version).get(env).push(row.id);
+          const version = releaseOn(row, env, axis);
+          if (!version) continue;
+          if (!byVersion.has(version)) byVersion.set(version, new Map(envs.map((e) => [e, []])));
+          byVersion.get(version).get(env).push(row.id);
         }
       }
       const versions = [...byVersion].map(([version, perEnv]) => ({
@@ -778,7 +804,7 @@
     }).filter((a) => a.versions.length);
   }
 
-  TD.summary = { figures, axes };
+  TD.summary = { figures, axes, releaseOn, releaseQuery };
 
   /* --- Sorting ----------------------------------------------------------- */
 
