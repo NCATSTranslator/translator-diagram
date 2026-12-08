@@ -301,23 +301,47 @@ test("findings about the host are the dot itself, with every severity in its too
   assert.match(tip, /<div class="title">host · svc · ci<\/div><div>reachable<\/div><ul class="fl"><li><span class="fg severe"[^>]*>✕<\/span> HTTP 500<\/li><li><span class="fg warning"[^>]*>◆<\/span> unconfirmed<\/li><\/ul>/);
 });
 
-test("the releases summary is a line that opens into a releases × environments table", () => {
+test("the releases summary is a line that opens into a table of bars across the environments", () => {
   const strip = [
     { axis: "babel", label: "Babel", versions: [
-      { version: "2025sep1", envs: [{ env: "ci", ids: ["nn", "nr"] }, { env: "prod", ids: ["nr"] }] },
-      { version: "2026jul22", envs: [{ env: "dev", ids: ["redis"] }] },
+      { version: "2025sep1", envs: [{ env: "ci", ids: ["nn", "nr"] }, { env: "prod", ids: ["nn", "nr"] }],
+        // The two are in ci and prod and not in test between them: two bars and a rule.
+        lanes: [[{ ids: ["nn", "nr"], runs: [{ start: 1, span: 1, loaded: true }, { start: 3, span: 1, loaded: true }] }]] },
+      { version: "2026jul22", envs: [{ env: "dev", ids: ["redis"] }],
+        lanes: [[{ ids: ["redis"], runs: [{ start: 0, span: 1, loaded: true }] }]] },
     ] },
-    { axis: "biolink", label: "Biolink", versions: [{ version: "v4.4.3", envs: [{ env: "dev", ids: ["redis"] }] }] },
+    { axis: "biolink", label: "Biolink", versions: [{ version: "v4.4.3", envs: [{ env: "test", ids: ["redis"] }, { env: "prod", ids: ["redis"] }],
+      lanes: [[{ ids: ["redis"], runs: [{ start: 2, span: 2, loaded: false }] }]] }] },
   ];
-  const html = table.axesHtml(strip, ["dev", "ci", "prod"]);
-  assert.match(html, /<summary><span class="axsum"><b>Babel<\/b>: 2025sep1 \(ci, prod\), 2026jul22 \(dev\) · <b>Biolink<\/b>: v4\.4\.3 \(dev\)<\/span><\/summary>/);
-  assert.match(html, /<thead><tr><th>Release<\/th><th>dev<\/th><th>ci<\/th><th>prod<\/th><th><\/th><\/tr><\/thead>/);
-  assert.match(html, /<tr class="axband"><th colspan="5">Babel<\/th><\/tr>/);
-  assert.match(html, /<span class="ax">Babel<\/span> 2025sep1<\/span><\/th><td><span class="dash">—<\/span><\/td><td class="n" title="nn, nr">2<\/td><td class="n" title="nr">1<\/td><td class="show"><a href="\?q=babel%3A2025sep1" data-q="babel:2025sep1" aria-label="Show components on Babel 2025sep1">Show<\/a><\/td>/);
+  TD.boot({ rows: [{ id: "redis", name: "NodeNorm <Redis>", owner: "X" }], environments: ["dev", "ci", "test", "prod"] });
+  const html = table.axesHtml(strip, ["dev", "ci", "test", "prod"]);
+  assert.match(html, /<summary><span class="axsum"><b>Babel<\/b>: 2025sep1 \(ci, prod\), 2026jul22 \(dev\) · <b>Biolink<\/b>: v4\.4\.3 \(test, prod\)<\/span><\/summary>/);
+  assert.match(html, /<thead><tr><th>Release<\/th><th>dev<\/th><th>ci<\/th><th>test<\/th><th>prod<\/th><th>Filter<\/th><\/tr><\/thead>/);
+  assert.match(html, /<tr class="axband"><th colspan="6">Babel<\/th><\/tr>/);
+  // One cell across every environment holds the bars; a group of two is counted, and a row with no name is its id.
+  assert.match(html, /<tr data-release="babel:2025sep1"><th scope="row"><span class="v data"><span class="ax">Babel<\/span> 2025sep1<\/span><\/th><td class="axlanes" colspan="4"><div class="axgrid" style="--envs:4"><span class="axbar" style="grid-row:1;grid-column:2\/span 1" role="group" aria-label="ci, loaded"><b class="axn">2<\/b><button type="button" class="axchip" data-open="nn" data-tip="onrelease" data-id="nn" data-axis="babel" data-version="2025sep1"><span>nn<\/span><\/button>/);
+  assert.match(html, /<span class="axbar" style="grid-row:1;grid-column:4\/span 1" role="group" aria-label="prod, loaded">.*?<\/span><i class="axlink" style="grid-row:1;grid-column:3\/4"><\/i><\/div><\/td>/);
+  assert.match(html, /<td class="axpick"><input type="checkbox" value="babel:2025sep1" aria-label="Filter the table to components on Babel 2025sep1"><\/td><\/tr>/);
+  // A declared release is a dashed bar across the environments it spans, and a name is the row's, escaped, behind its owner's coin.
+  assert.match(html, /<span class="axbar declared" style="grid-row:1;grid-column:3\/span 2" role="group" aria-label="test, prod, declared"><button type="button" class="axchip" data-open="redis"[^>]*data-version="v4\.4\.3"><span class="coin"[^>]*><\/span><span>NodeNorm &lt;Redis&gt;<\/span><\/button><\/span><\/div>/);
   assert.equal(table.axesHtml([], ["dev"]), "");
 });
 
-test("a release search lists exactly the rows the summary counted", () => {
+test("a name in the releases summary says what runs there and where the release was read", () => {
+  const rows = [{ id: "svc", name: "Service", owner: "X", environments: {
+    test: { deployed: true, version: "1.3.4", released: "2026-10-01", biolink: "4.1.6", biolink_source: "openapi" },
+    prod: { deployed: true, version: "1.3.4", biolink: "4.1.6", biolink_source: "status" },
+    ci: { deployed: true, version: "2.5.0", biolink: "4.4.4", biolink_source: "openapi" },
+  } }];
+  TD.boot({ rows, environments: ["ci", "test", "prod"], data_axes: { biolink: "Biolink" },
+    source_labels: { openapi: "OpenAPI", status: "status" } });
+  const tip = table.tipHtml({ dataset: { tip: "onrelease", id: "svc", axis: "biolink", version: "4.1.6" } });
+  assert.equal(tip, '<div class="title">Service · Biolink 4.1.6</div><dl>'
+    + '<dt>test</dt><dd>runs 1.3.4, released 2026-10-01<div class="note">declared, from OpenAPI</div></dd>'
+    + '<dt>prod</dt><dd>runs 1.3.4<div class="note">loaded, from status</div></dd></dl>');
+});
+
+test("a release search lists exactly the rows the summary drew", () => {
   const on = (babel) => ({ deployed: true, version: "1", babel });
   const rows = [
     { id: "a", name: "A", owner: "X", environments: { ci: on("2025sep1") } },
@@ -331,6 +355,9 @@ test("a release search lists exactly the rows the summary counted", () => {
   const counted = TD.summary.axes(TD.DATA)[0].versions.find((v) => v.version === "2025sep1");
   assert.deepEqual(counted.envs, [{ env: "ci", ids: ["a"] }]);
   assert.deepEqual(table.visibleRows().map((row) => row.id), ["a"]);
+  // Two releases are the rows on either.
+  TD.state.q = "babel:2025sep1 babel:2025sep10";
+  assert.deepEqual(table.visibleRows().map((row) => row.id), ["a", "b"]);
   // The words alone are still a text search, and find all four.
   TD.state.q = "2025sep1";
   assert.deepEqual(table.visibleRows().map((row) => row.id), ["a", "b", "c", "d"]);

@@ -160,9 +160,8 @@
      and where, opening into a table with a row per release and a column
      per environment (TD.table.axesHtml). A release moving dev → ci → test →
      prod is read off it; the table below is where to find the cell. Each
-     release is a search: the search box already matches data releases, so
-     one click lists the rows on it. Drawn once, from the whole payload: it
-     describes the platform, not the filter. */
+     release is a search, written by its Filter box. Drawn once, from the
+     whole payload: it describes the platform, not the filter. */
   const axesHtml = () => TD.table.axesHtml(TD.summary.axes(DATA), TD.ENVS);
 
   /* --- Shell ------------------------------------------------------------------ */
@@ -254,13 +253,14 @@
 
     search = document.getElementById("q");
     search.value = TD.state.q;
-    search.addEventListener("input", () => TD.commit({ q: search.value }));
+    search.addEventListener("input", () => { TD.commit({ q: search.value }); syncReleases(); });
 
     document.getElementById("reset").addEventListener("click", () => {
       TD.commit({ q: "", owner: [], versions: TD.table.DEFAULT_VIEW, sort: "", dir: "asc", expand: [], sel: "" });
       search.value = "";
       ownerBox.set([]);
       versionBox.set(TD.table.DEFAULT_VIEW);
+      syncReleases();
     });
 
     document.getElementById("copy").addEventListener("click", async (event) => {
@@ -315,20 +315,27 @@
       if (sync.open && !sync.contains(event.target)) sync.open = false;
     });
 
-    // A release in the summary is a search for it, with the Owner and Show
-    // filters back at their defaults: the counts are over every component,
-    // and a filter left on would list fewer than the number clicked. The
-    // href is real and carries no filter either, so a middle-click opens
-    // the same rows in a new tab. Sort and open rows stay: they change the
-    // order, not which rows.
+    // A ticked release in the summary is a search for it, written into the
+    // search box as `<axis>:<release>`; several ticked are several terms.
+    // Ticking one puts the Owner and Show filters back at their defaults:
+    // the bars are over every component, and a filter left on would list
+    // fewer than the bar holds. Sort and open rows stay: they change the
+    // order, not which rows. A name in a bar opens that component.
     const axes = document.querySelector(".axes");
     if (axes) {
-      axes.addEventListener("click", (event) => {
-        const link = event.target.closest("a[data-q]");
-        if (!link) return;
-        event.preventDefault();
-        TD.navigate({ view: "overview", q: link.dataset.q, owner: [], versions: TD.table.DEFAULT_VIEW });
+      axes.addEventListener("change", (event) => {
+        const box = event.target.closest('input[type="checkbox"]');
+        if (!box) return;
+        const q = [...axes.querySelectorAll('input[type="checkbox"]:checked')]
+          .map((ticked) => ticked.value).join(" ");
+        TD.commit(box.checked ? { q, owner: [], versions: TD.table.DEFAULT_VIEW } : { q });
+        syncControls();
       });
+      axes.addEventListener("click", (event) => {
+        const chip = event.target.closest("button[data-open]");
+        if (chip) TD.navigate({ view: "component", sel: chip.dataset.open });
+      });
+      TD.ui.tooltip.bind(axes, "[data-tip]", TD.table.tipHtml);
     }
 
     // The order label's ✕ is the only way back to stage order when a narrow
@@ -345,6 +352,19 @@
     ownerBox.set(TD.state.owner);
     versionBox.set(TD.state.versions);
     search.value = TD.state.q;
+    syncReleases();
+  }
+
+  /* Tick the summary's Filter boxes from the search, whoever wrote it: a
+     box, the keyboard, Back or a pasted link. A search that is not a list
+     of releases ticks none. */
+  function syncReleases() {
+    const terms = (TD.summary.releaseQuery(TD.state.q, DATA.data_axes) || [])
+      .map((release) => TD.summary.releaseTerm(release.axis, release.version));
+    for (const box of document.querySelectorAll(".axes input[type=checkbox]")) {
+      box.checked = terms.includes(box.value);
+      box.closest("tr").classList.toggle("on", box.checked);
+    }
   }
 
   /* --- Measurement ------------------------------------------------------------ */
@@ -410,6 +430,7 @@
   shell();
   controls();
   renderTheme();
+  syncReleases();
   showView(false);
   measure();
 
