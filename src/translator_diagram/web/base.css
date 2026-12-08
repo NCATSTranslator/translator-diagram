@@ -252,7 +252,10 @@ code {
   font-size: var(--fs-meta);
   color: var(--muted);
 }
-html:not([data-view="overview"]) .axes { display: none; }
+/* Named views, the way component.css hides the filters, so the page shows
+   the summary while no view is set rather than hiding it. */
+html[data-view="map"] .axes,
+html[data-view="component"] .axes { display: none; }
 .axes > summary {
   display: flex;
   align-items: center;
