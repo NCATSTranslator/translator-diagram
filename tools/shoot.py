@@ -60,7 +60,10 @@ fit collapsed and overflow once rows open: `--open-every N` measures with
 every Nth row open (`?expand=` with those ids, in the payload's order), and
 `--open-every 1` with all of them. The one band where it is known still to overflow,
 `KNOWN_OVERFLOW` below, is reported but does not fail unless it runs further
-over than `KNOWN_OVERFLOW_MAX`; an overflow anywhere else fails. It takes no
+over than `KNOWN_OVERFLOW_MAX`; an overflow anywhere else fails. At each width
+it then opens the data releases summary and fails if that table is wider than
+its box, at any width, or if the page under it no longer fits the window, which
+`.page` would clip. It takes no
 `--path`, `--theme`, `--full`, `--hover`, `--click` or `--out`, and refuses
 them rather than measuring something other than what they ask for.
 
@@ -243,6 +246,31 @@ def verdict(width: int, scroll: int, client: int) -> tuple[str, bool]:
     return "OVERFLOW", True
 
 
+# Opens the data releases summary and measures it: its own width, and how much
+# of the page under it no longer fits. None on a build that has no summary.
+RELEASES_JS = """() => {
+  const axes = document.querySelector('details.axes');
+  if (!axes) return null;
+  axes.open = true;
+  const page = document.querySelector('.page');
+  return [axes.scrollWidth, axes.clientWidth, page.scrollHeight - page.clientHeight];
+}"""
+
+
+def releases_verdict(scroll: int, client: int, clipped: int) -> tuple[str, bool]:
+    """What the open releases table measures as: (text, failed).
+
+    It has no floor and no known band. A bar's names wrap, so it is meant to
+    fit at every width, and `.page` clips what does not fit beneath it, so
+    anything left over there is table rows nobody can scroll to.
+    """
+    if scroll > client:
+        return f"releases {scroll} in {client} OVERFLOW", True
+    if clipped > 0:
+        return f"releases open clips {clipped}px of the page", True
+    return "releases ok", False
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args: object) -> None:  # one line per request is noise here
         pass
@@ -366,6 +394,11 @@ def measure(page, base: str, widths: list[int], query: str = "?") -> bool:
                           f"({outer - client}px), so this would not measure what it says")
         text, overflowed = verdict(width, scroll, client)
         failed = failed or overflowed
+        releases = page.evaluate(RELEASES_JS)
+        if releases:
+            releases_text, releases_failed = releases_verdict(*releases)
+            failed = failed or releases_failed
+            text = f"{text}  {releases_text}"
         print(f"{width:5}px  table {scroll} in {client}  {text}")
     return failed
 

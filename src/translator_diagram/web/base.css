@@ -272,8 +272,16 @@ html[data-view="component"] .axes { display: none; }
 .axsum b { font-weight: 600; color: var(--text); }
 /* The table is the page's width with the environments in equal columns, so
    a bar's length is how far a release has got. It was as narrow as its
-   counts, which left the row of numbers with nothing to line up against. */
-.axes[open] { flex: none; max-height: 50vh; overflow-y: auto; }
+   counts, which left the row of numbers with nothing to line up against.
+   Open, it takes at most half the window and scrolls inside itself, and it
+   gives way before the table below does: .page clips what does not fit, so
+   with `flex: none` a 700px-tall window lost the table's last 57px, and the
+   rows there could not be scrolled to. */
+.axes[open] { flex: 0 1 auto; min-height: 5rem; max-height: 50vh; overflow-y: auto; }
+/* The table's 240px floor (.tablewrap) is inside the view, whose own floor
+   is 0, so the view is what would be squeezed; holding it at the same
+   floor is what makes the summary the one that shrinks. */
+.axes[open] ~ #view-overview { min-height: 240px; }
 table.axt {
   width: 100%;
   margin: var(--sp-2) 0 var(--sp-1);

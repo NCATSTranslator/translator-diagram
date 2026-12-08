@@ -474,6 +474,14 @@ seven hues beside the owners' coins would be a second colour code on a page
 whose only saturated colour is the coin. Which release a piece is comes from
 its order, its tooltip, and the Filter boxes, which ink the ticked releases'
 pieces.
+||||||| b5cf5ab
+
+Open, the table takes at most half the window, scrolls inside itself, and
+shrinks before the table below it does. `.page` clips whatever does not fit,
+so a summary that kept its height in a 700px-tall window cut off the main
+table's last rows, where no scrolling reached them. `tools/shoot.py
+--measure` opens the summary at each width and fails on that, and on the
+summary being wider than its box.
 
 A name's tooltip is `tipHtml`'s `onrelease`, read from `TD.cell`, so it
 says the same version and release date the table does.
