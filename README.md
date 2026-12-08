@@ -318,7 +318,7 @@ things it reports are the answer:
   the column puts the unknown first, and the tooltip names the charts. The
   `No public Helm chart known` view lists exactly the unknown ones, which is
   the work left before every component has a public chart. The column is
-  the first to hide as the window narrows, at 1520px and below; the view
+  the first to hide as the window narrows, at 1630px and below; the view
   works at any width.
 - **Why a cell is empty.** Every cell with no version says what happened
   instead, in a few words: `no such host`, `no API document found`,

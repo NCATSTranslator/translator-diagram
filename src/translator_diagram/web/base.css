@@ -298,7 +298,7 @@ code {
    is losing the answer, losing "Repository" is losing context. */
 /* The Helm chart column alone: with rows open it does not fit beside
    Repository and SmartAPI below this width (web/AGENTS.md). */
-@media (max-width: 1520px) { .drop-lg { display: none; } }
+@media (max-width: 1630px) { .drop-lg { display: none; } }
 @media (max-width: 1400px) { .drop-md { display: none; } }
 @media (max-width: 1150px) { .drop-sm { display: none; } }
 @media (max-width: 800px) {

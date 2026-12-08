@@ -164,13 +164,11 @@ breakpoints. Measured with `tools/shoot.py --measure` in Chromium with a
 classic 15px scrollbar, on a sync from 2026-12-06 (the bands move with the
 data: an older cache measured up to 50px on this table). With every row
 collapsed, `div.tablewrap` overflows at 1000 and 1160px, at most 6px over
-(issue #108), and by 16px at 1521–1536px, inside the band `KNOWN_OVERFLOW`
-tolerates. At 900px and below the environment columns run past the window,
+(issue #108). At 900px and below the environment columns run past the window,
 and the wrap scrolls at every width, so nothing is unreachable. With every row
 open (`--open-every 1`) nothing overflows. With every third row open
-(`--open-every 3`) it overflows at 1000–1010, 1160–1190, 1410–1480 and
-1521–1620px, worst at 1521px, 101px over: the Helm chart column appears at
-1520px, and an open row's three-line cells leave it no room.
+(`--open-every 3`) it overflows at 1000–1010, 1160–1190 and 1410–1480px, at
+most 77px over.
 Three rules in `table.css` keep the
 all-open case clean, each written where it applies: the Owner
 column's labels wrap between 800 and 1150px, a host label longer than its
@@ -280,7 +278,7 @@ controls that select the same rows cannot be told apart by a reader. The last
 four are the complements of the sync panel's shares, which link to them.
 
 **The Helm chart column is `drop-lg`, the only column that is.** It hides
-at 1520px and below, and it is the first column to go. It was tried at two
+at 1630px and below, and it is the first column to go. It was tried at three
 other breakpoints first:
 
 - `drop-sm`, like SmartAPI. The two together overflowed the collapsed
@@ -289,6 +287,9 @@ other breakpoints first:
   every row collapsed. But an open row widens Repository (release chips)
   and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
   with every third row open.
+- 1520px. That cleared the table without the data axes' cells, but their
+  three-line open rows made it 1559px wide, and it overflowed at
+  1521–1620px, by up to 101px, with every third row open.
 
 Measure a new column with rows open as well as collapsed:
 `tools/shoot.py --measure --open-every 1`, and `--open-every 3`. `no-helm`
