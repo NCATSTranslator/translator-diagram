@@ -437,28 +437,54 @@ and number — on one
 line it pushed the table past the window at 1000 and 1200px, which is
 issue #31's failure — and a broken pill is drawn as a box.
 
-**The data releases summary is one line, and a table on request.** It sits
-under the filters and says, per axis, which releases are on the platform
-and in which environments — the flow dev → ci → test → prod read in one
-line rather than down a column. The line is a native `<details>` summary
-clipped with an ellipsis so it never takes a second row; opening it shows
-the table, in the shape of babel-validation's "How failures fall across the
-pipeline": a row per release, a column per environment holding the number
-of components on it there, and a Show link. It began as a strip of pills
-and environment names, which was unreadable past two axes. It does not
-follow the filter: it describes the platform, and a line that shrank with
-the search would stop saying where a release *is not*. A release in it is a
-search for that release, written `babel:2025sep1` so anyone can type it, and
-not a second filter, which is the mistake the "Drift only" toggle was. It is
-not a text search either: `haystack` holds every version on the row, so
-`2025sep1` also found `2025sep10` and any component whose own version
-matched, and Show listed more than the number beside it. `releaseQuery`
-reads the `<axis>:` form, and the search and the counts both read
-`TD.summary.releaseOn`, which counts a deployed cell only. A Show click also
-puts Owner and Show back to their defaults, as the link's `href` does,
-since the counts are over every component. It is hidden on the Map and
+**The data releases summary is one line, and a table of bars on request.**
+It sits under the filters and says, per axis, which releases are on the
+platform and in which environments — the flow dev → ci → test → prod read in
+one line rather than down a column. The line is a native `<details>` summary
+clipped with an ellipsis so it never takes a second row. It does not follow
+the filter: it describes the platform, and a line that shrank with the search
+would stop saying where a release *is not*. It is hidden on the Map and
 Component views by naming them in `html[data-view]`, as the filters are on
 the Component view.
+
+Opening it shows a row per release and an equal column per environment, at
+the page's width, with the components drawn as bars (`TD.summary.lanes`). A
+bar holds names rather than a count because the next question after "three
+in test are on 4.1.6" is which three, and why: a count per cell, as narrow as
+its digits, answered neither, and a strip of pills and environment names
+before that was unreadable past two axes. A bar spans environments because a
+release's reach is the thing being read, and components that share a reach
+share a bar because they usually share a reason (the three Shepherd workers
+are one repository). Three things follow from that and look odd alone:
+
+- The environments are one `<td colspan>` holding a CSS grid, not a cell
+  each: a bar that crosses a cell border cannot be drawn in table cells.
+- A group in environments that are not adjacent has a bar in each and a
+  dotted rule between, and its lane covers the gap, so nothing else is
+  packed into it.
+- A bar ends where *loaded* (from /status) turns to *declared* (the API
+  document or the registry), and is dashed when declared. Most Biolink
+  values are declarations, and a declared 4.1.6 beside a loaded 4.4.3 is
+  two kinds of claim.
+
+A name's tooltip is `tipHtml`'s `onrelease`, read from `TD.cell`, so it
+says the same version and release date the table does.
+
+**A Filter box in that table writes a search, and is not a second filter**,
+which is the mistake the "Drift only" toggle was. A ticked release is the
+term `babel:2025sep1` in the search box, so anyone can type it, and several
+ticked are several terms, matching a row on any of them. It is not a text
+search: `haystack` holds every version on the row, so `2025sep1` also found
+`2025sep10` and any component whose own version matched, and listed more
+than the bar holds. `releaseQuery` reads the `<axis>:` terms, each running
+to the next `<word>:` so a release with a space in it is one term, and the
+search and the bars both read `TD.summary.releaseOn`, which counts a
+deployed cell only. The boxes are set from the search (`syncReleases` in
+`app.js`) rather than keeping state of their own, so typing, Back and Reset
+cannot leave one ticked over a table that is not filtered. Ticking also puts
+Owner and Show back to their defaults, since the bars are over every
+component. Whether the table is open is `releases=open` in the URL, so a
+copied link shows the comparison and not just the filtered rows.
 
 **The theme cycle starts by moving away from the system**, not at light: the
 page defaults to following the operating system, so `auto → light → dark`
