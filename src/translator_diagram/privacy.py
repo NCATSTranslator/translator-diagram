@@ -110,17 +110,27 @@ carries no value of the file's, only a conclusion drawn from one.
 
 
 FINDINGS_CONCLUDING = {
-    "no-chart": "helm_status",
+    "no-chart": ("helm_status",),
+    "ambiguous-record": ("smartapi_candidates",),
+    "unregistered": ("unregistered", "smartapi_record"),
+    "inferred": ("inferred",),
+    "document-error": ("http_status", "document"),
+    "html-document": ("document",),
+    "another-service": ("reason_key", "reason"),
+    "unverified-host": ("reason_key", "reason"),
 }
-"""Findings that put a row field's conclusion into words, by finding key:
-withholding the field drops the finding too.
+"""Findings that put a field's conclusion into words, by finding key: when
+the policy withholds any of the fields, row or environment, the finding goes
+too.
 
 `no-chart` says "hosted at ITRB with no chart in translator-devops", which
-is `helm_status: none-in-devops` in a sentence. It quotes no value, so the
-search for withheld text that drops other findings cannot find it, and
-withholding `helm_chart` (and with it `helm_status`) would leave the page
-saying what the policy withheld. Add an entry for a new finding that states
-what a field concludes; one that quotes a value needs none.
+is `helm_status: none-in-devops` in a sentence; `unregistered` is the cell's
+`unregistered: true`, and `html-document` its `document: "not-json"`. None
+quotes a string the field holds, so the search for withheld text that drops
+other findings cannot find them, and the page would say what the policy
+withheld. Add an entry for a new finding that states what a field concludes;
+one that quotes the field's value (`unreleased` quotes the version,
+`otel-missing` the service) needs none.
 """
 
 
@@ -344,7 +354,7 @@ def apply(
         for name in policy.field_names
         if name in FIELD_VERSION_SOURCES
     }
-    concluding = _findings_concluding(policy.field_names)
+    concluding = _findings_concluding(policy)
     kept = [row for row in rows if row.get("id") not in withheld_ids]
     mentions = 0
     for row in kept:
@@ -420,15 +430,27 @@ def _texts(value: Any) -> set[str]:
     return set()
 
 
-def _findings_concluding(field_names: Iterable[str]) -> set[str]:
-    """The finding keys `FINDINGS_CONCLUDING` drops when the policy names
-    `field_names`, counting every field withheld along with them."""
-    withheld = {
+def _findings_concluding(policy: Policy) -> set[str]:
+    """The finding keys `FINDINGS_CONCLUDING` drops under `policy`: those
+    concluding from a withheld row field, counting every field withheld with
+    one, or from a withheld environment field or a cell key spelled after one."""
+    rows = {
         field
-        for name in _withheld_fields(field_names)
+        for name in _withheld_fields(policy.field_names)
         for field in _row_fields_withheld_with(name)
     }
-    return {key for key, field in FINDINGS_CONCLUDING.items() if field in withheld}
+
+    def withheld(field: str) -> bool:
+        return field in rows or any(
+            field == name or field.startswith(f"{name}_")
+            for name in policy.environment_field_names
+        )
+
+    return {
+        key
+        for key, fields in FINDINGS_CONCLUDING.items()
+        if any(withheld(field) for field in fields)
+    }
 
 
 def _drop_findings(row: dict[str, Any], quoted: set[str], keys: set[str]) -> None:
@@ -700,15 +722,15 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"a URL, or a field added since. Find it and remove the reference; "
             f"do not relax the policy."
         )
-    concluding = _findings_concluding(policy.field_names)
+    concluding = _findings_concluding(policy)
     for row in payload.get("rows", []):
         for holder in (row, *row.get("environments", {}).values()):
             for finding in holder.get("findings") or []:
                 if finding.get("key") in concluding:
                     raise click.ClickException(
                         f"Finding `{finding['key']}` on row {row.get('id')!r} "
-                        f"says what withheld field "
-                        f"`{FINDINGS_CONCLUDING[finding['key']]}` concludes."
+                        f"says what a withheld field concludes ("
+                        f"{', '.join(FINDINGS_CONCLUDING[finding['key']])})."
                     )
         # What ALSO_WITHHELD adds too, so a change that sets one of those
         # fields again after `apply` fails here rather than publishing it.
