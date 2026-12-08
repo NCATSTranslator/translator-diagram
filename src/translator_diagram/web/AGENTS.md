@@ -474,7 +474,6 @@ seven hues beside the owners' coins would be a second colour code on a page
 whose only saturated colour is the coin. Which release a piece is comes from
 its order, its tooltip, and the Filter boxes, which ink the ticked releases'
 pieces.
-||||||| b5cf5ab
 
 Open, the table takes at most half the window, scrolls inside itself, and
 shrinks before the table below it does. `.page` clips whatever does not fit,
