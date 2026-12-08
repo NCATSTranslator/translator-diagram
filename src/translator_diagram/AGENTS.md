@@ -358,8 +358,9 @@ Withholding reaches what repeats the value too. Row fields reading one file key
 go together, cell keys spelled after a withheld one (`biolink`, `biolink_declared`)
 go with it, and a finding quoting a withheld value is dropped. Findings are found
 by their text rather than listed, so a new one that quotes a value needs nothing
-here. One that puts a field's conclusion into words without quoting it, as
-`no-chart` does for `helm_status`, cannot be found that way: list it in
+here. One that puts a row or environment field's conclusion into words
+without quoting it, as `no-chart` does for `helm_status` and `unregistered`
+for the cell's flag, cannot be found that way: list it in
 `FINDINGS_CONCLUDING`.
 
 **Add a new upstream source** → a fetch in `sync.py` and a tier in the

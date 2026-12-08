@@ -573,15 +573,55 @@ class TestWithholdingTheChartNames:
         kept, _ = apply([row], _policy(fields=["helm_images"]))
         assert [f["key"] for f in kept[0]["findings"]] == ["no-chart"]
 
+    def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
+        kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
+                        _policy(fields=["helm_chart"]))
+        assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
+
+
+class TestFindingsThatConclude:
+    """A finding that says what a field concludes without quoting it goes
+    when the field does: FINDINGS_CONCLUDING."""
+
     def test_every_concluding_finding_is_one_the_build_makes(self):
         from translator_diagram.cells import FINDINGS
         from translator_diagram.privacy import FINDINGS_CONCLUDING
         assert set(FINDINGS_CONCLUDING) <= set(FINDINGS)
 
-    def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
-        kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
-                        _policy(fields=["helm_chart"]))
-        assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
+    def test_every_field_a_finding_concludes_from_is_one_the_build_writes(self, tmp_path):
+        # A renamed field would leave its entry naming nothing, and the
+        # finding published under a policy that withholds the new name.
+        from translator_diagram.privacy import FINDINGS_CONCLUDING
+        # Two flags are written only when true: `unregistered` for a ci the
+        # record does not list, `inferred` for a ci read off a server's words.
+        synced = _Probes(tmp_path).registry([
+            {"_id": "abc", "info": {"version": "1.0"},
+             "servers": [{"url": "https://reg/", "x-maturity": "production"}]},
+            {"_id": "def", "info": {"version": "1.0"},
+             "servers": [{"url": "https://inf.ci/", "description": "Staging server"}]},
+        ]).build(counts={})
+        rows = build_rows([
+            parse_component({"id": "reg", "name": "reg", "owner": "X",
+                             "identifiers": {"smartapi": "abc"},
+                             "environments": {"ci": {"url": "https://reg.ci/"}}}),
+            parse_component({"id": "inf", "name": "inf", "owner": "X",
+                             "identifiers": {"smartapi": "def"}}),
+        ], synced)
+        keys = set().union(*(set(row) for row in rows),
+                           *(set(cell) for row in rows for cell in row["environments"].values()))
+        named = {field for fields in FINDINGS_CONCLUDING.values() for field in fields}
+        assert named <= keys, named - keys
+
+    def test_withholding_an_environment_field_drops_the_finding_it_concludes(self):
+        row = {"id": "keep", "environments": {"ci": {
+            "deployed": True, "unregistered": True,
+            "findings": [{"key": "unregistered", "text": "deployed, but absent"},
+                         {"key": "unreleased", "text": "1.0 matches no release of a/b"}],
+        }}}
+        kept, _ = apply([row], _policy(environment_fields=["unregistered"]))
+        ci = kept[0]["environments"]["ci"]
+        assert not ci["unregistered"]
+        assert [f["key"] for f in ci["findings"]] == ["unreleased"]
 
 
 class TestThePolicyMustStillMatchTheData:
@@ -814,7 +854,7 @@ class TestVerify:
     def test_a_finding_saying_what_a_withheld_field_concludes_is_caught(self):
         payload = {"rows": [{"id": "keep", "helm_status": None,
                              "findings": [{"key": "no-chart", "text": "no chart"}]}]}
-        with pytest.raises(click.ClickException, match="`no-chart`.*`helm_status`"):
+        with pytest.raises(click.ClickException, match=r"`no-chart`.*\(helm_status\)"):
             verify(payload, _policy(fields=["helm_chart"]))
 
     def test_an_environment_field_that_survived_is_caught(self):
