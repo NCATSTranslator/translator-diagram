@@ -761,17 +761,71 @@
     return value == null || value === "" ? "" : String(value);
   }
 
-  /* A search for one release, `<axis>:<release>` as the Show links write it,
-     parsed against the axes the payload has; null for any other search, so
-     `infores:...` stays an ordinary one. The release is matched exactly,
-     case and all: `babel:2025sep1` is not `babel:2025sep10`, and the summary
-     counts `v4.4.3` and `V4.4.3` apart. */
+  /* A search for releases, `<axis>:<release>` as the summary's Filter boxes
+     write it, parsed against the axes the payload has: a list of
+     {axis, version}, one per term, or null for any other search, so
+     `infores:...` stays an ordinary one. Several terms are several releases,
+     and a row on any of them matches: `biolink:4.1.6 biolink:4.2.0` is the
+     two side by side. A term ends where the next `<word>:` begins rather
+     than at the first space, so a release with a space in it is still one
+     term. The release is matched exactly, case and all: `babel:2025sep1` is
+     not `babel:2025sep10`, and the summary counts `v4.4.3` and `V4.4.3`
+     apart. */
   function releaseQuery(q, labels) {
-    const match = /^\s*([^:\s]+):(.+)$/.exec(q || "");
-    if (!match) return null;
-    const axis = match[1].toLowerCase();
-    const version = match[2].trim();
-    return Object.hasOwn(labels || DEFAULT_AXES, axis) && version ? { axis, version } : null;
+    const terms = String(q || "").trim().split(/\s+(?=[^:\s]+:)/).map((term) => {
+      const match = /^([^:\s]+):(.+)$/.exec(term);
+      if (!match) return null;
+      const axis = match[1].toLowerCase();
+      const version = match[2].trim();
+      return Object.hasOwn(labels || DEFAULT_AXES, axis) && version ? { axis, version } : null;
+    });
+    return terms.every(Boolean) ? terms : null;
+  }
+
+  /* The search that lists these releases: what a Filter box writes into the
+     search box, and what releaseQuery reads back. */
+  const releaseTerm = (axis, version) => `${axis}:${version}`;
+
+  /* How one release sits across the environments, as bars: the components on
+     it are grouped by where they are on it and, in each place, by whether the
+     deployment says it loaded the release (its /status page) or only
+     declares it (its API document, or the registry). A group is one bar per
+     unbroken stretch of environments, so "in test and prod" is one bar
+     across both, holding every component that is exactly there. A stretch
+     also ends where loaded turns to declared, so a bar is one or the other.
+     Groups that do not overlap share a lane, first fit, and a group's lane
+     covers its gaps too: the page joins its bars across them. `start` is
+     the environment's index. */
+  function lanes(rows, envs, axis, version) {
+    const groups = new Map();
+    for (const row of rows) {
+      const kinds = envs.map((env) => {
+        if (releaseOn(row, env, axis) !== version) return "";
+        return row.environments[env][`${axis}_source`] === "status" ? "loaded" : "declared";
+      });
+      if (!kinds.some(Boolean)) continue;
+      const key = kinds.join("|");
+      if (!groups.has(key)) groups.set(key, { ids: [], kinds });
+      groups.get(key).ids.push(row.id);
+    }
+    const out = [];
+    for (const { ids, kinds } of groups.values()) {
+      const runs = [];
+      kinds.forEach((kind, index) => {
+        const last = runs[runs.length - 1];
+        if (!kind) return;
+        if (last && last.start + last.span === index && last.loaded === (kind === "loaded")) last.span += 1;
+        else runs.push({ start: index, span: 1, loaded: kind === "loaded" });
+      });
+      const from = runs[0].start;
+      const to = runs[runs.length - 1].start + runs[runs.length - 1].span;
+      let lane = out.find((l) => l.every((g) => to <= g.from || from >= g.to));
+      if (!lane) out.push(lane = []);
+      lane.push({ ids, runs, from, to });
+    }
+    return out.map((lane) => lane
+      .sort((a, b) => a.from - b.from)
+      .map(({ ids, runs }) => ({ ids, runs })));
   }
 
   /* Per data axis, every release seen on the platform and where it is: the
@@ -780,7 +834,9 @@
      test and prod has arrived — where the table shows it one cell at a
      time. Whole payload, not the filtered rows: it describes the platform.
      Versions are in text order (numeric-aware), which puts 2025sep1 before
-     2026jul22 and 4.4.2 before 4.4.3; nothing here knows which is newer. */
+     2026jul22 and 4.4.2 before 4.4.3; nothing here knows which is newer.
+     `envs` is the count per environment, which the one-line summary reads;
+     `lanes` is the same components as the bars the table draws. */
   function axes(data) {
     const rows = data.rows || [];
     const envs = Array.isArray(data.environments) && data.environments.length
@@ -799,12 +855,13 @@
       const versions = [...byVersion].map(([version, perEnv]) => ({
         version,
         envs: envs.map((env) => ({ env, ids: perEnv.get(env) })).filter((e) => e.ids.length),
+        lanes: lanes(rows, envs, axis, version),
       })).sort((a, b) => byText(a.version, b.version));
       return { axis, label, versions };
     }).filter((a) => a.versions.length);
   }
 
-  TD.summary = { figures, axes, releaseOn, releaseQuery };
+  TD.summary = { figures, axes, lanes, releaseOn, releaseQuery, releaseTerm };
 
   /* --- Sorting ----------------------------------------------------------- */
 

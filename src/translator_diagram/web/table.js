@@ -107,12 +107,14 @@
   function visibleRows() {
     const s = state();
     const needle = (s.q || "").trim().toLowerCase();
-    // `babel:2025sep1`, as a releases-summary Show link writes it, is the
-    // rows that summary counted, not a text search: the text would also find
-    // 2025sep10, or a component whose own version happens to match.
-    const release = TD.summary.releaseQuery(s.q, TD.DATA.data_axes);
-    const matches = release
-      ? (row) => TD.ENVS.some((env) => TD.summary.releaseOn(row, env, release.axis) === release.version)
+    // `babel:2025sep1`, as a releases-summary Filter box writes it, is the
+    // rows that summary drew, not a text search: the text would also find
+    // 2025sep10, or a component whose own version happens to match. Several
+    // releases are the rows on any of them.
+    const releases = TD.summary.releaseQuery(s.q, TD.DATA.data_axes);
+    const matches = releases
+      ? (row) => releases.some((release) =>
+        TD.ENVS.some((env) => TD.summary.releaseOn(row, env, release.axis) === release.version))
       : (row) => !needle || haystack(row).includes(needle);
     const owners = s.owner || [];
     return (TD.DATA.rows || [])

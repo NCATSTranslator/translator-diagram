@@ -108,9 +108,15 @@ test("the axes strip lists each release seen, in version order, with where it is
   const strip = summary.axes(data);
   // No cell carries a graph release, so the axis is not a line.
   assert.deepEqual(strip.map((a) => a.label), ["Babel", "Biolink"]);
-  assert.deepEqual(strip[0].versions, [
+  assert.deepEqual(strip[0].versions.map(({ version, envs }) => ({ version, envs })), [
     { version: "2025sep1", envs: [{ env: "ci", ids: ["nn", "nr"] }, { env: "test", ids: ["nn"] }, { env: "prod", ids: ["nr"] }] },
     { version: "2026jul22", envs: [{ env: "dev", ids: ["redis"] }] },
+  ]);
+  // The same components as bars: nn across ci and test, and nr in ci and in
+  // prod with test between them, which overlaps nn and so takes a second lane.
+  assert.deepEqual(strip[0].versions[0].lanes, [
+    [{ ids: ["nn"], runs: [{ start: 1, span: 2, loaded: true }] }],
+    [{ ids: ["nr"], runs: [{ start: 1, span: 1, loaded: true }, { start: 3, span: 1, loaded: true }] }],
   ]);
   assert.deepEqual(strip[1].versions.map((v) => v.version), ["4.4.2", "master", "v4.4.3"]);
   assert.deepEqual(summary.axes({ rows: [] }), []);
@@ -122,13 +128,47 @@ test("the axes strip reads the axes of the payload it is given, not the page's",
     environments: ["ci"], data_axes: { newaxis: "New" },
     rows: [{ id: "x", environments: { ci: { deployed: true, newaxis: "r1" } } }],
   });
-  assert.deepEqual(strip, [{ axis: "newaxis", label: "New", versions: [{ version: "r1", envs: [{ env: "ci", ids: ["x"] }] }] }]);
+  assert.deepEqual(strip, [{ axis: "newaxis", label: "New", versions: [{ version: "r1", envs: [{ env: "ci", ids: ["x"] }],
+    lanes: [[{ ids: ["x"], runs: [{ start: 0, span: 1, loaded: false }] }]] }] }]);
+});
+
+test("a release's components are bars across the environments they share", () => {
+  const envs = ["dev", "ci", "test", "prod"];
+  const on = (source) => ({ deployed: true, biolink: "4.1.6", biolink_source: source });
+  const rows = [
+    // Three in test and prod alike are one bar holding all three.
+    { id: "aragorn", environments: { test: on("openapi"), prod: on("openapi") } },
+    { id: "arax", environments: { test: on("openapi"), prod: on("openapi") } },
+    { id: "bte", environments: { test: on("openapi"), prod: on("openapi") } },
+    // Only in dev, so it fits beside them in the first lane.
+    { id: "redis", environments: { dev: on("status") } },
+    // Loaded in ci and only declared in test: two bars, since a bar is one or the other.
+    { id: "mixed", environments: { ci: on("status"), test: on("smartapi") } },
+    // Another release, and a cell that is not deployed: neither is here.
+    { id: "other", environments: { ci: { deployed: true, biolink: "4.2.0" }, prod: { deployed: false, biolink: "4.1.6" } } },
+  ];
+  assert.deepEqual(summary.lanes(rows, envs, "biolink", "4.1.6"), [
+    [{ ids: ["redis"], runs: [{ start: 0, span: 1, loaded: true }] },
+      { ids: ["aragorn", "arax", "bte"], runs: [{ start: 2, span: 2, loaded: false }] }],
+    [{ ids: ["mixed"], runs: [{ start: 1, span: 1, loaded: true }, { start: 2, span: 1, loaded: false }] }],
+  ]);
+  assert.deepEqual(summary.lanes(rows, envs, "biolink", "9"), []);
 });
 
 test("a release search is <axis>:<release> on an axis the payload has", () => {
   const axes = { babel: "Babel", biolink: "Biolink" };
-  assert.deepEqual(summary.releaseQuery("babel:2025sep1", axes), { axis: "babel", version: "2025sep1" });
-  assert.deepEqual(summary.releaseQuery(" Biolink: v4.4.3 ", axes), { axis: "biolink", version: "v4.4.3" });
+  assert.deepEqual(summary.releaseQuery("babel:2025sep1", axes), [{ axis: "babel", version: "2025sep1" }]);
+  assert.deepEqual(summary.releaseQuery(" Biolink: v4.4.3 ", axes), [{ axis: "biolink", version: "v4.4.3" }]);
+  // Several releases, as the Filter boxes write them, on one axis or two.
+  assert.deepEqual(summary.releaseQuery("biolink:4.1.6 biolink:4.2.0  babel:2025sep1", axes), [
+    { axis: "biolink", version: "4.1.6" }, { axis: "biolink", version: "4.2.0" }, { axis: "babel", version: "2025sep1" },
+  ]);
+  assert.equal(summary.releaseQuery(summary.releaseTerm("babel", "2025sep1"), axes)[0].version, "2025sep1");
+  // A term runs to the next `<word>:`, so a release with a space in it is one.
+  assert.deepEqual(summary.releaseQuery("babel:2025 sep1", axes), [{ axis: "babel", version: "2025 sep1" }]);
+  // One term on no axis makes the whole thing an ordinary search.
+  assert.equal(summary.releaseQuery("biolink:4.1.6 infores:arax", axes), null);
+  assert.equal(summary.releaseQuery("", axes), null);
   // An infores id is an ordinary search, and so is an axis with no release yet.
   assert.equal(summary.releaseQuery("infores:arax", axes), null);
   assert.equal(summary.releaseQuery("babel:", axes), null);
