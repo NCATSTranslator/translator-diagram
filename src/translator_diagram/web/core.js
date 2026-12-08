@@ -931,6 +931,7 @@
     expand: [],
     sel: "",           // the component looked at: its page, its table row, its map node
     edges: [],
+    releases: "",      // "open" while the data releases summary shows its table
   };
 
   const defaults = () => ({ ...DEFAULTS, owner: [], expand: [], edges: [] });
@@ -988,6 +989,7 @@
     // view shows every section at once, so an old link's tab is ignored.
     state.edges = commaList(params.get("edges"), 120)
       .filter((kind) => v.edges.indexOf(kind) >= 0);
+    state.releases = params.get("releases") === "open" ? "open" : "";
     return state;
   }
 
@@ -1014,6 +1016,7 @@
     if (expand) params.set("expand", expand);
     if (state.sel) params.set("sel", state.sel);
     if (edges) params.set("edges", edges);
+    if (state.releases === "open") params.set("releases", "open");
     // Commas are legal in a query string and this page's are all list
     // separators; leaving them encoded makes a shared link unreadable.
     return params.toString().replace(/%2C/g, ",");

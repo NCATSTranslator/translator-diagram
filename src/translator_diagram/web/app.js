@@ -336,6 +336,12 @@
         if (chip) TD.navigate({ view: "component", sel: chip.dataset.open });
       });
       TD.ui.tooltip.bind(axes, "[data-tip]", TD.table.tipHtml);
+      // Whether the table is open is in the URL, so a copied link and Back
+      // show what the sender saw: the ticked releases with their bars.
+      axes.addEventListener("toggle", () => {
+        const releases = axes.open ? "open" : "";
+        if (releases !== TD.state.releases) TD.commit({ releases }, { silent: true });
+      });
     }
 
     // The order label's ✕ is the only way back to stage order when a narrow
@@ -365,6 +371,8 @@
       box.checked = terms.includes(box.value);
       box.closest("tr").classList.toggle("on", box.checked);
     }
+    const axes = document.querySelector(".axes");
+    if (axes) axes.open = TD.state.releases === "open";
   }
 
   /* --- Measurement ------------------------------------------------------------ */
