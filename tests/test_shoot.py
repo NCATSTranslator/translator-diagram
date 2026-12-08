@@ -98,6 +98,13 @@ def test_the_known_band_fails_just_outside_it(shoot):
         assert shoot.verdict(width, width + 1, width) == ("OVERFLOW", True)
 
 
+def test_the_releases_table_must_fit_at_any_width_and_clip_nothing(shoot):
+    assert shoot.releases_verdict(736, 736, 0) == ("releases ok", False)
+    # No floor: it is meant to fit below 1000px too, where the main table may scroll.
+    assert shoot.releases_verdict(737, 736, 0) == ("releases 737 in 736 OVERFLOW", True)
+    assert shoot.releases_verdict(736, 736, 57) == ("releases open clips 57px of the page", True)
+
+
 def test_the_sweep_sees_the_band_widen_by_a_pixel(shoot):
     band = shoot.KNOWN_OVERFLOW
     assert band.start - 1 in shoot.MEASURE_WIDTHS and band.stop in shoot.MEASURE_WIDTHS
