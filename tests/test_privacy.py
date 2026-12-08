@@ -556,6 +556,28 @@ class TestWithholdingTheChartNames:
         assert row["helm_status"] is None
         assert row["chart_names"] == ["chart-zz13"]
 
+    def test_withholding_the_names_drops_the_finding_that_there_is_none(self, tmp_path):
+        # ITRB hosts it and no chart claims it: `no-chart` says so in words,
+        # quoting nothing, and would say what the emptied helm_status did.
+        component = parse_component({"id": "svc", "name": "svc", "owner": "X"})
+        row = build_rows([component], _Probes(tmp_path).build(counts={}))[0]
+        assert row["helm_status"] == "none-in-devops"
+        assert [f["key"] for f in row["findings"]] == ["no-chart"]
+        kept, _ = apply([row], _policy(fields=["helm_chart"]))
+        assert kept[0]["helm_status"] is None
+        assert "findings" not in kept[0]
+
+    def test_the_finding_stays_when_the_status_does(self, tmp_path):
+        component = parse_component({"id": "svc", "name": "svc", "owner": "X"})
+        row = build_rows([component], _Probes(tmp_path).build(counts={}))[0]
+        kept, _ = apply([row], _policy(fields=["helm_images"]))
+        assert [f["key"] for f in kept[0]["findings"]] == ["no-chart"]
+
+    def test_every_concluding_finding_is_one_the_build_makes(self):
+        from translator_diagram.cells import FINDINGS
+        from translator_diagram.privacy import FINDINGS_CONCLUDING
+        assert set(FINDINGS_CONCLUDING) <= set(FINDINGS)
+
     def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
         kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
                         _policy(fields=["helm_chart"]))
@@ -787,6 +809,12 @@ class TestVerify:
         # `recorded` left behind would still put the chart on the page.
         payload = {"rows": [{"id": "keep", "helm_chart": None, "helm_status": "recorded"}]}
         with pytest.raises(click.ClickException, match="`helm_status` is still set"):
+            verify(payload, _policy(fields=["helm_chart"]))
+
+    def test_a_finding_saying_what_a_withheld_field_concludes_is_caught(self):
+        payload = {"rows": [{"id": "keep", "helm_status": None,
+                             "findings": [{"key": "no-chart", "text": "no chart"}]}]}
+        with pytest.raises(click.ClickException, match="`no-chart`.*`helm_status`"):
             verify(payload, _policy(fields=["helm_chart"]))
 
     def test_an_environment_field_that_survived_is_caught(self):
