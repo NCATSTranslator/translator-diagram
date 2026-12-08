@@ -155,6 +155,18 @@ test("a release's components are bars across the environments they share", () =>
   assert.deepEqual(summary.lanes(rows, envs, "biolink", "9"), []);
 });
 
+test("an environment's split is its releases in the axis's order, with a count each", () => {
+  const a = { axis: "biolink", label: "Biolink", versions: [
+    { version: "4.1.6", envs: [{ env: "test", ids: ["a", "b", "c"] }, { env: "prod", ids: ["a"] }] },
+    { version: "4.2.0", envs: [{ env: "test", ids: ["d"] }] },
+  ] };
+  assert.deepEqual(summary.split(a, ["dev", "test", "prod"]), [
+    { env: "dev", total: 0, parts: [] },
+    { env: "test", total: 4, parts: [{ version: "4.1.6", n: 3 }, { version: "4.2.0", n: 1 }] },
+    { env: "prod", total: 1, parts: [{ version: "4.1.6", n: 1 }] },
+  ]);
+});
+
 test("a release search is <axis>:<release> on an axis the payload has", () => {
   const axes = { babel: "Babel", biolink: "Biolink" };
   assert.deepEqual(summary.releaseQuery("babel:2025sep1", axes), [{ axis: "babel", version: "2025sep1" }]);

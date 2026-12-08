@@ -861,7 +861,20 @@
     }).filter((a) => a.versions.length);
   }
 
-  TD.summary = { figures, axes, lanes, releaseOn, releaseQuery, releaseTerm };
+  /* How each environment's components split across one axis's releases: per
+     environment, the releases there in the axis's own order with the number
+     of components on each. One part is an environment that agrees; several
+     is one that does not. Takes one entry of axes(). */
+  function split(a, envs) {
+    return envs.map((env) => {
+      const parts = a.versions
+        .map((v) => ({ version: v.version, n: ((v.envs.find((e) => e.env === env) || {}).ids || []).length }))
+        .filter((part) => part.n);
+      return { env, total: parts.reduce((sum, part) => sum + part.n, 0), parts };
+    });
+  }
+
+  TD.summary = { figures, axes, lanes, split, releaseOn, releaseQuery, releaseTerm };
 
   /* --- Sorting ----------------------------------------------------------- */
 
