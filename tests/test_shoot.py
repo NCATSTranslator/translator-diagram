@@ -47,6 +47,14 @@ def test_measure_keeps_the_flags_it_uses(shoot):
     assert args.width == [1200]
 
 
+def test_open_every_is_for_measure_and_counts_from_one(shoot, capsys):
+    assert shoot.parse_args(["--measure", "--open-every", "3"]).open_every == 3
+    for argv in (["--open-every", "3"], ["--measure", "--open-every", "0"]):
+        with pytest.raises(SystemExit):
+            shoot.parse_args(argv)
+    assert "--open-every" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("path", ["view=map", "/index.html", ""])
 def test_a_path_must_be_a_query(shoot, path, capsys):
     """Without the `?` it is appended to `index.html` and asks for a 404."""

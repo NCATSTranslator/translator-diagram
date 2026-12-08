@@ -160,17 +160,17 @@ Checked on c6b97a8 with Firefox 157: Overview light and dark and Map dark
 render.
 
 Shoot it narrow (`--window-size=760,1100`) and at the widths *between* the
-breakpoints. Measured in Chromium at every width from 1000 to 1700px on a sync
-from 2026-11-02 (the bands move with the data: an older cache measured up to
-50px on this table). With every row collapsed, `div.tablewrap` does not overflow
-where scrollbars overlay the page, and where a classic 15px scrollbar takes its
-room it overflows at 1000–1002, 1151–1165, 1300–1302 and 1401–1413px, at most
-15px over (issue #108). At 900px and below the environment columns run past the
-window, and the wrap scrolls at every width, so nothing is unreachable. With
-every row open only 1401–1408px overflows, by 8px, with the classic scrollbar.
-With every third row open the classic scrollbar's bands reach 1011, 1196, 1302
-and 1499px, at most 99px over, and overlaid scrollbars overflow at 1151–1181 and
-1401–1484px.
+breakpoints. Measured with `tools/shoot.py --measure` in Chromium with a
+classic 15px scrollbar, on a sync from 2026-12-06 (the bands move with the
+data: an older cache measured up to 50px on this table). With every row
+collapsed, `div.tablewrap` overflows at 1000 and 1160px, at most 6px over
+(issue #108), and by 16px at 1521–1536px, inside the band `KNOWN_OVERFLOW`
+tolerates. At 900px and below the environment columns run past the window,
+and the wrap scrolls at every width, so nothing is unreachable. With every row
+open (`--open-every 1`) nothing overflows. With every third row open
+(`--open-every 3`) it overflows at 1000–1010, 1160–1190, 1410–1480 and
+1521–1620px, worst at 1521px, 101px over: the Helm chart column appears at
+1520px, and an open row's three-line cells leave it no room.
 Three rules in `table.css` keep the
 all-open case clean, each written where it applies: the Owner
 column's labels wrap between 800 and 1150px, a host label longer than its
@@ -290,10 +290,11 @@ other breakpoints first:
   and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
   with every third row open.
 
-Measure a new column with rows open as well as collapsed: `?expand=` with
-every id, and with every third one. `no-helm` still filters at any width. Its
-`not known` is the muted `why` style, with no dot or warning colour: it is
-something the page has not been told, not a fault.
+Measure a new column with rows open as well as collapsed:
+`tools/shoot.py --measure --open-every 1`, and `--open-every 3`. `no-helm`
+still filters at any width. Its `not known` is the muted `why` style, with no
+dot or warning colour: it is something the page has not been told, not a
+fault.
 
 **The table is a tinted board, and it was chosen over two others.** Three
 directions were mocked up over the real payload and compared side by side: a
