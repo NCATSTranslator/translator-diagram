@@ -2,6 +2,7 @@
 
     uv run --group shots python tools/shoot.py                 # every default surface
     uv run --group shots python tools/shoot.py --measure       # widths only, no PNGs
+    uv run --group shots python tools/shoot.py --measure --open-every 3   # with every third row open
     uv run --group shots python tools/shoot.py --path '?view=map' --theme dark --width 1200
     uv run --group shots python tools/shoot.py --path '?view=map' --hover '.mp-node'
     uv run --group shots python tools/shoot.py --path '?' --hover '[data-tip="src"]' --width 1700
@@ -54,7 +55,10 @@ on Windows or Linux has. With no `--width` it sweeps 1000–1700px in 10px steps
 because the overflow lives between breakpoints and three fixed widths walk past
 it, and in 1px steps around the known band so that a band that widens by less
 than a step still shows. Below 1000px the table is meant to scroll sideways,
-and is not counted. The one band where it is known still to overflow,
+and is not counted. An open row is wider than a closed one, so a column can
+fit collapsed and overflow once rows open: `--open-every N` measures with
+every Nth row open (`?expand=` with those ids, in the payload's order), and
+`--open-every 1` with all of them. The one band where it is known still to overflow,
 `KNOWN_OVERFLOW` below, is reported but does not fail unless it runs further
 over than `KNOWN_OVERFLOW_MAX`; an overflow anywhere else fails. It takes no
 `--path`, `--theme`, `--full`, `--hover`, `--click` or `--out`, and refuses
@@ -343,12 +347,12 @@ def shoot(page, base: str, path: str, width: int, args: argparse.Namespace, targ
     print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
 
 
-def measure(page, base: str, widths: list[int]) -> bool:
+def measure(page, base: str, widths: list[int], query: str = "?") -> bool:
     """Print the table's overflow per width; True if any of it fails."""
     failed = False
     for width in widths:
         page.set_viewport_size({"width": width, "height": MEASURE_HEIGHT})
-        arrive(page, base + "?")
+        arrive(page, base + query)
         page.add_style_tag(content=SCROLLBAR_CSS)
         page.evaluate(SETTLE)
         size = page.evaluate(
@@ -387,7 +391,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="click the first visible match before each shot (opens a row, a tab)")
     parser.add_argument("--measure", action="store_true",
                         help="report the table's scroll width per width, and take no PNGs")
+    parser.add_argument("--open-every", type=int, metavar="N",
+                        help="with --measure, open every Nth row first (1 opens them all)")
     args = parser.parse_args(argv)
+
+    if args.open_every is not None:
+        if not args.measure:
+            parser.error("--open-every opens rows for --measure; to shoot open rows, give --path '?expand=...'")
+        if args.open_every < 1:
+            parser.error(f"--open-every {args.open_every}: N must be 1 or more")
 
     if args.measure:
         given = [flag for flag, value in (("--path", args.path), ("--theme", args.theme), ("--full", args.full),
@@ -438,8 +450,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             try:
                 if args.measure:
+                    query = "?"
+                    if args.open_every:
+                        query = "?expand=" + ",".join(row_ids(args.build_dir)[::args.open_every])
                     context = new_context(browser, now)
-                    overflowed = measure(context.new_page(), base, widths)
+                    overflowed = measure(context.new_page(), base, widths, query)
                     context.close()
                 for theme in ([] if args.measure else themes):
                     context = new_context(browser, now, color_scheme=theme)
