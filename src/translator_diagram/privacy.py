@@ -109,6 +109,21 @@ carries no value of the file's, only a conclusion drawn from one.
 """
 
 
+FINDINGS_CONCLUDING = {
+    "no-chart": "helm_status",
+}
+"""Findings that put a row field's conclusion into words, by finding key:
+withholding the field drops the finding too.
+
+`no-chart` says "hosted at ITRB with no chart in translator-devops", which
+is `helm_status: none-in-devops` in a sentence. It quotes no value, so the
+search for withheld text that drops other findings cannot find it, and
+withholding `helm_chart` (and with it `helm_status`) would leave the page
+saying what the policy withheld. Add an entry for a new finding that states
+what a field concludes; one that quotes a value needs none.
+"""
+
+
 def _withheld_fields(names: Iterable[str]) -> list[str]:
     """Every row field withheld when the policy names `names`: each name, then
     what `ALSO_WITHHELD` adds for it, in order and without repeats."""
@@ -329,6 +344,7 @@ def apply(
         for name in policy.field_names
         if name in FIELD_VERSION_SOURCES
     }
+    concluding = _findings_concluding(policy.field_names)
     kept = [row for row in rows if row.get("id") not in withheld_ids]
     mentions = 0
     for row in kept:
@@ -353,7 +369,7 @@ def apply(
                     quoted |= _texts(cell.get(key))
                     cell[key] = _emptied(cell.get(key))
             _drop_withheld_versions(cell, withheld_sources)
-        _drop_findings_quoting(row, quoted)
+        _drop_findings(row, quoted, concluding)
         for name in policy.environment_field_names:
             for mapping, key, path in _recorded_env_slots(recorded, name):
                 withheld_paths.extend(_withhold(mapping, key, path))
@@ -404,13 +420,25 @@ def _texts(value: Any) -> set[str]:
     return set()
 
 
-def _drop_findings_quoting(row: dict[str, Any], quoted: set[str]) -> None:
-    """Remove a row's and its cells' findings that quote a withheld value.
+def _findings_concluding(field_names: Iterable[str]) -> set[str]:
+    """The finding keys `FINDINGS_CONCLUDING` drops when the policy names
+    `field_names`, counting every field withheld along with them."""
+    withheld = {
+        field
+        for name in _withheld_fields(field_names)
+        for field in _row_fields_withheld_with(name)
+    }
+    return {key for key, field in FINDINGS_CONCLUDING.items() if field in withheld}
+
+
+def _drop_findings(row: dict[str, Any], quoted: set[str], keys: set[str]) -> None:
+    """Remove a row's and its cells' findings that quote a withheld value, or
+    whose key says what a withheld field concludes.
 
     The key goes when the list is empty: a list with nothing in it is not a
     shape findings otherwise take, on a row or in a cell.
     """
-    if not quoted:
+    if not quoted and not keys:
         return
     for holder in (row, *row.get("environments", {}).values()):
         if "findings" not in holder:
@@ -418,7 +446,8 @@ def _drop_findings_quoting(row: dict[str, Any], quoted: set[str]) -> None:
         kept = [
             finding
             for finding in holder["findings"]
-            if not any(text in str(finding.get("text", "")) for text in quoted)
+            if finding.get("key") not in keys
+            and not any(text in str(finding.get("text", "")) for text in quoted)
         ]
         if kept:
             holder["findings"] = kept
@@ -671,7 +700,16 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"a URL, or a field added since. Find it and remove the reference; "
             f"do not relax the policy."
         )
+    concluding = _findings_concluding(policy.field_names)
     for row in payload.get("rows", []):
+        for holder in (row, *row.get("environments", {}).values()):
+            for finding in holder.get("findings") or []:
+                if finding.get("key") in concluding:
+                    raise click.ClickException(
+                        f"Finding `{finding['key']}` on row {row.get('id')!r} "
+                        f"says what withheld field "
+                        f"`{FINDINGS_CONCLUDING[finding['key']]}` concludes."
+                    )
         # What ALSO_WITHHELD adds too, so a change that sets one of those
         # fields again after `apply` fails here rather than publishing it.
         for name in _withheld_fields(policy.field_names):
