@@ -868,6 +868,8 @@ class TestReleaseResolution:
         "tags": {"v4.4.3": "aaaa1111" * 5, "v4.4.2": "bbbb2222" * 5},
         "heads": {"master": "cccc3333" * 5, "4.4.3": "dddd4444" * 5},
         "commits": {"eeee5555" * 5},
+        # What GitHub answered "no such commit" for this run.
+        "absent": {"0123abc"},
     }
 
     def test_a_tag_with_or_without_its_v(self):
@@ -892,6 +894,30 @@ class TestReleaseResolution:
         from translator_diagram.cells import resolve_release
         assert resolve_release("master", None) is None
         assert resolve_release("", self.REFS) is None
+
+    def test_a_hash_no_lookup_answered_for_is_no_verdict(self):
+        # Throttled or never made: no file and no 404/422 in the manifest.
+        from translator_diagram.cells import resolve_release
+        assert resolve_release("456def0", self.REFS) is None
+
+    def test_with_one_list_missing_only_a_tag_is_said(self):
+        # A throttled `heads` call: `master` may be a branch in it, and a
+        # branch may be a tag in a missing `tags`.
+        from translator_diagram.cells import resolve_release
+        no_heads = {**self.REFS, "heads": None}
+        assert resolve_release("v4.4.3", no_heads) == "tag"
+        assert resolve_release("master", no_heads) is None
+        assert resolve_release("v9.9.9", no_heads) is None
+        assert resolve_release("master", {**self.REFS, "tags": None}) is None
+
+    def test_a_finding_sits_beside_the_axis_it_checked(self, tmp_path, monkeypatch):
+        # Babel will join DATA_AXIS_REPOS; its findings must not mark Biolink.
+        from translator_diagram import cells
+        monkeypatch.setitem(cells.DATA_AXIS_REPOS, "babel", "x/babel")
+        synced = _Probes(tmp_path).refs("x/babel", tags={"2025sep1": "a" * 40}, heads={"main": "b" * 40}).build()
+        [found] = cells._release_findings("babel", [("loads", "main")], synced)
+        assert (found["key"], found["about"]) == ("release-is-branch", "babel")
+        assert found["text"] == "loads Babel main, a branch of x/babel rather than a release"
 
     def _ci(self, tmp_path, status, openapi=None, refs=True):
         probes = _Probes(tmp_path).probe("ci", 200).body("status", "ci", status)

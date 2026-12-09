@@ -229,26 +229,45 @@ class SyncedData:
     def refs(self, repo: str | None) -> dict[str, Any] | None:
         """One repository's tags, branches and looked-up commits, or None.
 
-        `{"tags": {name: sha}, "heads": {name: sha}, "commits": {sha}}`. None
-        when neither ref list is cached — an older cache, or a run GitHub
-        throttled — and the build then makes no claim about whether a
-        reported version resolves: not gated on this run's manifest, like
-        the release lists, because a stale tag list is still a tag list.
+        `{"tags": {name: sha} | None, "heads": {name: sha} | None, "commits":
+        {sha}, "absent": {sha}}`. A list is None when it is not cached (an
+        older cache, or a run GitHub throttled) or is not a ref list, and the
+        whole answer is None when both are; `cells.resolve_release` then
+        makes no claim that needs the missing list. Not gated on this run's
+        manifest, like the release lists, because a stale tag list is still
+        a tag list.
+
+        `commits` are the hashes a lookup found; `absent` those this run's
+        lookup was told do not exist (404 or 422). A hash in neither was not
+        answered for, and is no evidence either way.
         """
         if not repo:
             return None
 
         def load() -> dict[str, Any] | None:
-            tags = read_json(refs_path(self.root, repo, "tags"))
-            heads = read_json(refs_path(self.root, repo, "heads"))
-            if tags is None and heads is None:
+            tags, heads = (
+                read_json(refs_path(self.root, repo, kind)) for kind in ("tags", "heads")
+            )
+            if not isinstance(tags, list) and not isinstance(heads, list):
                 return None
+            folder = commit_path(self.root, repo, "x").parent
             commits = {
                 path.stem.lower()
-                for path in commit_path(self.root, repo, "x").parent.glob("*.json")
+                for path in folder.glob("*.json")
                 if isinstance(read_json(path), dict)
             }
-            return {"tags": ref_names(tags), "heads": ref_names(heads), "commits": commits}
+            absent = {
+                Path(path).stem.lower()
+                for path, fetch in self.statuses.items()
+                if Path(path).parent == folder.relative_to(self.root)
+                and fetch.get("status") in (404, 422)
+            }
+            return {
+                "tags": ref_names(tags) if isinstance(tags, list) else None,
+                "heads": ref_names(heads) if isinstance(heads, list) else None,
+                "commits": commits,
+                "absent": absent,
+            }
 
         return self._once(("refs", repo), load)
 

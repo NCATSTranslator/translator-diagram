@@ -159,7 +159,8 @@ FINDINGS = {
     # A reported data version checked against the repository it is released
     # from (components.DATA_AXIS_REPOS). A branch name says which line of
     # development, never which release; a value that is no tag, branch or
-    # commit says nothing at all.
+    # commit says nothing at all. `biolink` is the anchor only for the
+    # table's sake: `_release_findings` anchors each to the axis it checked.
     "release-is-branch": (
         "moderate", "biolink",
         "{claim} {label} {value}, a branch of {repo} rather than a release",
@@ -188,30 +189,38 @@ FINDINGS = {
 
 def resolve_release(value: str | None, refs: dict[str, Any] | None) -> str | None:
     """What a reported version is to its repository: "tag", "branch",
-    "commit" or "unresolved" — or None when there are no refs to ask.
+    "commit" or "unresolved" — or None when the refs cannot say.
 
     A tag wins over a branch of the same name (biolink-model has both a tag
     `v4.4.3` and a branch `4.4.3`), and the `v` prefix is ignored on either
     side, the way release tags are matched to versions everywhere here. A
     commit is a hash that is a prefix of some tag's or branch's commit, or
     of one `sync` looked up because nothing else carried it.
+
+    "branch" and "unresolved" are said only on the evidence for them. A list
+    `SyncedData.refs` gives as None was not fetched (a throttled call), and
+    the value may be in it — or, for a branch, also be a tag there — so with
+    either list missing only a tag is said. A hash is unresolved only when
+    GitHub answered its lookup this run with no such commit (`absent`): a
+    lookup throttled or never made is no answer.
     """
     if refs is None or not value or not value.strip():
         return None
     value = value.strip()
-    if any(same_version(tag, value) for tag in refs.get("tags", {})):
+    tags, heads = refs.get("tags"), refs.get("heads")
+    if any(same_version(tag, value) for tag in tags or {}):
         return "tag"
-    if value in refs.get("heads", {}):
+    if tags is None or heads is None:
+        return None
+    if value in heads:
         return "branch"
     if COMMIT_HASH.match(value):
         prefix = value.lower()
-        known = (
-            set(refs.get("tags", {}).values())
-            | set(refs.get("heads", {}).values())
-            | set(refs.get("commits", ()))
-        )
+        known = set(tags.values()) | set(heads.values()) | set(refs.get("commits", ()))
         if any(full.lower().startswith(prefix) for full in known):
             return "commit"
+        if prefix not in refs.get("absent", ()):
+            return None
     return "unresolved"
 
 
@@ -232,15 +241,21 @@ def _release_findings(
         key = {"branch": "release-is-branch", "unresolved": "release-unresolved"}.get(kind or "")
         if key:
             found.append(_finding(
-                key, claim=claim, label=DATA_AXES[axis], value=value, repo=repo,
+                key, about=axis, claim=claim, label=DATA_AXES[axis], value=value, repo=repo,
             ))
     return found
 
 
-def _finding(key: str, **fmt: Any) -> dict[str, Any]:
-    """One finding as the page receives it: key, severity, anchor and words."""
-    severity, about, text = FINDINGS[key]
-    return {"key": key, "severity": severity, "about": about, "text": text.format(**fmt)}
+def _finding(key: str, about: str | None = None, **fmt: Any) -> dict[str, Any]:
+    """One finding as the page receives it: key, severity, anchor and words.
+
+    `about` overrides the table's anchor, for a finding that can be about
+    any data axis."""
+    severity, anchor, words = FINDINGS[key]
+    return {
+        "key": key, "severity": severity, "about": about or anchor,
+        "text": words.format(**fmt),
+    }
 
 
 def _note(target: dict[str, Any], finding: dict[str, Any]) -> None:

@@ -336,6 +336,27 @@ def _plan_release_fetches(
     ]
 
 
+def _report_throttled(results: Iterable[FetchResult], echo: Callable[[str], None]) -> None:
+    """Say how many GitHub API calls in one wave were rate-limited, if any.
+
+    Silence would look like "these repositories have no releases", "this
+    chart has never been committed to" and "there is no such repository" —
+    findings, none of them true. The commit lookups run last, when an
+    unauthenticated budget is most likely spent, so they are counted too.
+    """
+    throttled = sum(
+        1
+        for result in results
+        if result.url.startswith(GITHUB_API_PREFIX) and result.status in (403, 429)
+    )
+    if throttled:
+        echo(
+            f"  {throttled} GitHub API calls were rate-limited — set "
+            f"GITHUB_TOKEN to raise the hourly limit. This run shows fewer "
+            f"facts; the next one picks them up"
+        )
+
+
 def _plan_ref_fetches(root: Path) -> list[tuple[str, Path]]:
     """The tag and branch lists of every repository a data axis is released
     from: two calls per repository, however many deployments report it."""
@@ -989,20 +1010,7 @@ def sync(
         + release_jobs
         + ref_jobs
     )
-    throttled = sum(
-        1
-        for result in registry_results
-        if result.url.startswith(GITHUB_API_PREFIX) and result.status in (403, 429)
-    )
-    if throttled:
-        # Silence here would look like "these repositories have no releases",
-        # "this chart has never been committed to" and "there is no such
-        # repository" — three findings, none of them true.
-        echo(
-            f"  {throttled} GitHub API calls were rate-limited — set "
-            f"GITHUB_TOKEN to raise the hourly limit. This run shows fewer "
-            f"facts; the next one picks them up"
-        )
+    _report_throttled(registry_results, echo)
 
     by_smartapi = {}
     registry = smartapi_path(root)
@@ -1069,7 +1077,7 @@ def sync(
     lookup_jobs = _plan_commit_lookups(root, by_smartapi)
     if lookup_jobs:
         echo(f"Looking up {len(lookup_jobs)} commit hashes reported as Biolink versions ...")
-        run(lookup_jobs)
+        _report_throttled(run(lookup_jobs), echo)
 
     # How much of the chart repository the component files account for. Two
     # numbers rather than a list of names: naming the unclaimed charts is a

@@ -420,9 +420,11 @@ rendering, and says something that is not true.
   release; a branch is the moderate finding `release-is-branch`; a value
   that is none of these is the severe `release-unresolved`. A tag beats a
   branch of the same name — biolink-model has both a tag `v4.4.3` and a
-  branch `4.4.3` — and the `v` prefix is ignored. With no refs cached (an
-  older cache, a throttled run) the build says nothing rather than calling
-  every value unresolved.
+  branch `4.4.3` — and the `v` prefix is ignored. Only a tag is said
+  while either the tag list or the branch list is missing (an older cache,
+  a throttled call), since the value may be in the missing one; and a hash
+  is unresolved only when GitHub answered its lookup this run with no such
+  commit, never because the lookup was throttled or not made.
 - **One Biolink where there are two.** The tag a deployment has *loaded*
   (`biolink_model.tag` in /status) and the version its API *declares*
   (`x-translator.biolink-version`) are two claims. The cell's `biolink` is
