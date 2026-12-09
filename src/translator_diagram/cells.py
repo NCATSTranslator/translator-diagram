@@ -17,7 +17,7 @@ from .charts import CHART_META_FILES
 from .components import ComponentFile, Deployment, endpoint_url_in
 from .deployments import deployments_from_smartapi
 from .files import PROBE_KINDS, endpoint_key
-from .payload_details import mapping, number, strings
+from .payload_details import mapping, number, strings, text
 from .synced_data import SyncedData
 
 # Ordered best to worst, and the order `build_cell` actually asks in: two live
@@ -109,17 +109,28 @@ NOT_SOFTWARE_VERSIONS = frozenset({
 # --- What one fetched document says ----------------------------------------
 
 def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
-    """The fields worth a column, out of an OpenAPI `info` block."""
+    """The fields worth a column, out of an OpenAPI `info` block.
+
+    Strings only, through `text`. A version given as a JSON number (`1.5`)
+    would reach `same_version`, which strips it, and stop the build; and it
+    cannot be turned back into the string meant, since `1.10` has already
+    been read as 1.1. The same holds for a chart's `appVersion` in
+    `_helm_facts`.
+
+    ponytail: so an unquoted numeric version shows no version at all. Three
+    charts in translator-devops write one today, none claimed by a component;
+    reading the raw scalar out of the YAML would recover them.
+    """
     if not document:
         return {}
     info = _blocks(document, "info")
     translator = _blocks(info, "x-translator")
     trapi = _blocks(info, "x-trapi")
     return {
-        "version": info.get("version"),
-        "trapi": trapi.get("version"),
-        "biolink": translator.get("biolink-version"),
-        "component_type": translator.get("component"),
+        "version": text(info.get("version")),
+        "trapi": text(trapi.get("version")),
+        "biolink": text(translator.get("biolink-version")),
+        "component_type": text(translator.get("component")),
     }
 
 
@@ -275,7 +286,7 @@ def _helm_facts(synced: SyncedData, charts: list[str]) -> dict[str, Any]:
             if isinstance(spec, dict) and spec.get("image") and spec.get("version")
         )
     first = synced.helm(charts[0], CHART_META_FILES["chart"]) or {}
-    return {"version": first.get("appVersion"), "images": tags}
+    return {"version": text(first.get("appVersion")), "images": tags}
 
 
 # --- Why a cell has no version ---------------------------------------------

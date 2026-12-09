@@ -721,3 +721,31 @@ class TestStatusFacts:
         cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert cell["status_message"] == "Reporting results from primary core."
         assert cell["recent_queries"]["p50_ms"] == 1.2
+
+
+class TestNumericVersions:
+    """A version given as a number is no version: it used to reach
+    `same_version`'s `.strip()` and stop the build, and `1.10` has already
+    been read as 1.1 by then, so it cannot be turned back into the string."""
+
+    def _ci(self, tmp_path, document=None, chart=None):
+        probes = _Probes(tmp_path).probe("ci", 200)
+        if document is not None:
+            probes.document("openapi", "ci", 200, document, url="https://svc.ci/")
+        if chart is not None:
+            probes.chart("svc", chart=chart)
+        probes.releases("a/b", [{"tag_name": "v1.5", "html_url": "x", "published_at": "2026-08-01T00:00:00Z"}])
+        component = _comp(
+            "svc", identifiers={"helm_chart": "svc"} if chart is not None else {},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+            repositories=[{"url": "https://github.com/a/b", "role": "source"}],
+        )
+        return build_rows([component], probes.build())[0]["environments"]["ci"]
+
+    def test_an_openapi_version_given_as_a_number(self, tmp_path):
+        cell = self._ci(tmp_path, {"info": {"version": 1.5, "x-trapi": {"version": 1.5}}})
+        assert (cell["version"], cell["trapi"], cell["document"]) == (None, None, "no-version")
+
+    def test_a_chart_app_version_given_as_a_number(self, tmp_path):
+        cell = self._ci(tmp_path, chart="appVersion: 1.5\n")
+        assert cell["version"] is None

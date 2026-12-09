@@ -373,6 +373,11 @@ rendering, and says something that is not true.
   *not* gated: neither says anything about what is running now, and dropping
   a cached release list because GitHub rate-limited the run would lose real
   information.
+- **A version it read as a number.** An OpenAPI `info.version` or a chart's
+  `appVersion` written unquoted (`1.5`) is read as a float, which ended the
+  build at the first `same_version`, and `1.10` is 1.1 by then, so the string
+  meant is gone. `cells._openapi_facts` and `_helm_facts` take strings only;
+  three charts in translator-devops write one today, none claimed.
 - **A data release as a software version.** `/status` has no Translator-wide
   schema, so the version is the first `*_version` key — with `babel_version`,
   `biolink_version`, `biolink_model_version` and `trapi_version` excluded, or a

@@ -163,7 +163,9 @@ class SyncedData:
         if not isinstance(document, dict):
             return "not-json"
         info = document.get("info")
-        version = info.get("version") if isinstance(info, dict) else None
+        # Read as the cell reads it (`cells._openapi_facts`): a number is no
+        # version, or the outcome would say there was one the cell does not show.
+        version = text(info.get("version")) if isinstance(info, dict) else None
         return "version" if version else "no-version"
 
     def _endpoint_body(
