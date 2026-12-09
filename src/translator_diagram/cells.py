@@ -17,7 +17,7 @@ from .charts import CHART_META_FILES
 from .components import ComponentFile, Deployment, endpoint_url_in
 from .deployments import deployments_from_smartapi
 from .files import PROBE_KINDS, endpoint_key
-from .payload_details import mapping, number, strings
+from .payload_details import mapping, number, strings, text
 from .synced_data import SyncedData
 
 # Ordered best to worst, and the order `build_cell` actually asks in: two live
@@ -61,6 +61,7 @@ CELL_REASONS = {
     "unreachable": "not answering",
     "html-document": "serves a web page, not an API document",
     "no-version-in-document": "API document has no version",
+    "numeric-version-in-document": "API document's version is a number, not text",
     "http-error": "API document answered HTTP {code}",
     "no-endpoint": "no version endpoint to read",
     "no-document": "no API document found",
@@ -109,17 +110,29 @@ NOT_SOFTWARE_VERSIONS = frozenset({
 # --- What one fetched document says ----------------------------------------
 
 def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
-    """The fields worth a column, out of an OpenAPI `info` block."""
+    """The fields worth a column, out of an OpenAPI `info` block.
+
+    Strings only, through `text`, because a version given as a number
+    (`1.5`) cannot be turned back into the string meant: `1.10` has already
+    been read as 1.1, and showing "1.1" names a release that was never made.
+    `_helm_facts` reads a chart's `appVersion` the same way, and
+    `SyncedData.openapi_outcome` says "numeric-version" so the empty cell
+    explains itself.
+
+    ponytail: so an unquoted numeric version shows no version at all;
+    reading the raw scalar out of the YAML would recover it. How many charts
+    this costs is in `AGENTS.md`, *A version it read as a number*.
+    """
     if not document:
         return {}
     info = _blocks(document, "info")
     translator = _blocks(info, "x-translator")
     trapi = _blocks(info, "x-trapi")
     return {
-        "version": info.get("version"),
-        "trapi": trapi.get("version"),
-        "biolink": translator.get("biolink-version"),
-        "component_type": translator.get("component"),
+        "version": text(info.get("version")),
+        "trapi": text(trapi.get("version")),
+        "biolink": text(translator.get("biolink-version")),
+        "component_type": text(translator.get("component")),
     }
 
 
@@ -275,7 +288,7 @@ def _helm_facts(synced: SyncedData, charts: list[str]) -> dict[str, Any]:
             if isinstance(spec, dict) and spec.get("image") and spec.get("version")
         )
     first = synced.helm(charts[0], CHART_META_FILES["chart"]) or {}
-    return {"version": first.get("appVersion"), "images": tags}
+    return {"version": text(first.get("appVersion")), "images": tags}
 
 
 # --- Why a cell has no version ---------------------------------------------
@@ -375,6 +388,8 @@ def _missing_version_reason(
         return _reason("html-document")
     if document == "no-version":
         return _reason("no-version-in-document")
+    if document == "numeric-version":
+        return _reason("numeric-version-in-document")
     if http_status in DOCUMENT_ERROR_STATUSES:
         return _reason("http-error", code=http_status)
     if status_answered:
@@ -496,9 +511,9 @@ def build_cell(
         "status_message": status.get("message"),
         "recent_queries": status.get("recent_queries"),
         # What the OpenAPI fetch got back, as a word rather than as an absence:
-        # "version", "no-version", "not-json", or null where nothing was
-        # fetched at all. `version` above says what we found; this says what we
-        # were looking at when we did or did not find it.
+        # "version", "no-version", "numeric-version", "not-json", or null
+        # where nothing was fetched at all. `version` above says what we found;
+        # this says what we were looking at when we did or did not find it.
         "document": synced.openapi_outcome(component.id, env),
         # Null while there is a version to show, filled in below when there is
         # not. Always present, unlike `inferred`: an empty version cell is the
