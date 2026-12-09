@@ -929,6 +929,15 @@ class TestReleaseResolution:
         )
         assert [f["key"] for f in cell["findings"]] == ["release-is-branch"]
 
+    def test_a_declared_biolink_that_is_not_a_string_is_no_claim(self, tmp_path):
+        # `biolink-version: 4.2`, a JSON number, used to reach `.strip()`.
+        cell = self._ci(
+            tmp_path, {"version": "1", "biolink_model": {"tag": "v4.4.3"}},
+            openapi={"info": {"version": "1", "x-translator": {"biolink-version": 4.2}}},
+        )
+        assert (cell["biolink"], cell["biolink_declared"]) == ("v4.4.3", None)
+        assert "findings" not in cell
+
     def test_no_refs_cached_means_no_claim(self, tmp_path):
         cell = self._ci(tmp_path, {"version": "1", "biolink_model": {"tag": "master"}}, refs=False)
         assert "findings" not in cell

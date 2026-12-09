@@ -23,7 +23,14 @@ from .components import (
 )
 from .deployments import deployments_from_smartapi
 from .files import PROBE_KINDS, endpoint_key
-from .payload_details import mapping, number, same_version, strings, translator_info
+from .payload_details import (
+    mapping,
+    number,
+    same_version,
+    strings,
+    text,
+    translator_info,
+)
 from .synced_data import SyncedData
 
 # Ordered best to worst, and the order `build_cell` actually asks in: two live
@@ -284,7 +291,9 @@ def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
     return {
         "version": info.get("version"),
         "trapi": trapi.get("version"),
-        "biolink": translator.get("biolink-version"),
+        # A string or nothing: a registration giving `4.2` as a number would
+        # otherwise reach `same_version` and `resolve_release`, which strip it.
+        "biolink": text(translator.get("biolink-version")),
         "component_type": translator.get("component"),
     }
 
@@ -409,7 +418,7 @@ def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
         # is the same two joined, kept because it is a payload key.
         "babel": babel if isinstance(babel, str) and babel.strip() else None,
         "babel_url": _http_url(document.get("babel_version_url")),
-        "biolink_tag": biolink.get("tag") if isinstance(biolink.get("tag"), str) else None,
+        "biolink_tag": text(biolink.get("tag")),
         "biolink_url": _http_url(biolink.get("url")),
         "version": next(
             (
