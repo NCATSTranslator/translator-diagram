@@ -496,10 +496,11 @@ def _confirm_derived(
 
     Returns what the request was, whether it confirmed the candidate, and the
     infores the answer reported: None where it reported none, or was never
-    asked for one. The first two are separate because they answer different questions: the manifest
-    records every request this run made, and a probe that reached a host and
-    was turned away is still a request. Returning only the accepted ones is how
-    the manifest came to under-report its own attempts.
+    asked for one. The first two are separate because they answer different
+    questions: the manifest records every request this run made, and a probe
+    that reached a host and was turned away is still a request. Returning only
+    the accepted ones is how the manifest came to under-report its own
+    attempts.
 
     A 200 alone is not enough. Hostnames in one namespace can and do resolve to
     something adjacent, so where the component records an infores the document
