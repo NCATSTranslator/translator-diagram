@@ -491,11 +491,12 @@ def _confirm_derived(
     max_age: int,
     *,
     age_for: Callable[[str, Path], int] | None = None,
-) -> tuple[FetchResult | None, bool]:
+) -> tuple[FetchResult | None, bool, str | None]:
     """Contact a derived host, and keep it only if it is really this component.
 
-    Returns what the request was, and whether it confirmed the candidate. The
-    two are separate because they answer different questions: the manifest
+    Returns what the request was, whether it confirmed the candidate, and the
+    infores the answer reported: None where it reported none, or was never
+    asked for one. The first two are separate because they answer different questions: the manifest
     records every request this run made, and a probe that reached a host and
     was turned away is still a request. Returning only the accepted ones is how
     the manifest came to under-report its own attempts.
@@ -535,21 +536,23 @@ def _confirm_derived(
                 max_age=age(candidate.url, probed), root=root,
             ),
             False,
+            None,
         )
     destination = endpoint_path(root, "openapi", component.id, candidate.env)
     result = fetch_to(
         url, destination, fetcher, max_age=age(url, destination), root=root)
     if not result.ok:
-        return result, False
+        return result, False, None
     # A guessed hostname answers with whatever it likes — a JSON array, or
     # `{"info": null}` — and `record_infores` checks every level, so one
     # unlucky candidate cannot end the whole sync.
-    if record_infores(read_json(destination)) != component.infores:
-        # Answered, but it is not this component. Drop the body so a later run
+    reported = record_infores(read_json(destination))
+    if reported != component.infores:
+        # Answered, but not as this component. Drop the body so a later run
         # does not read it as though it were.
         destination.unlink(missing_ok=True)
-        return result, False
-    return result, True
+        return result, False, reported
+    return result, True, reported
 
 
 def _plan_derived_probes(
@@ -606,7 +609,9 @@ def _root_probed_candidates(
 
 
 def _record_derived(
-    confirmed: list[tuple[ComponentFile, str, Deployment, tuple[FetchResult | None, bool]]],
+    confirmed: list[
+        tuple[ComponentFile, str, Deployment, tuple[FetchResult | None, bool, str | None]]
+    ],
     rejected: dict[str, dict[str, Any]],
     previous: dict[str, Any],
     root: Path,
@@ -621,7 +626,7 @@ def _record_derived(
     confirmed_before = confirmed_hosts(previous)
     results: list[FetchResult] = []
     derived: dict[str, dict[str, Any]] = {}
-    for component, env, candidate, (result, accepted) in confirmed:
+    for component, env, candidate, (result, accepted, reported) in confirmed:
         url = _confirmation_url(component, candidate)
         # Every request, not every success: nine of these hostnames do not
         # resolve, and a manifest that leaves them out is one that cannot
@@ -651,6 +656,11 @@ def _record_derived(
                 # another service would be inventing the finding the check
                 # exists to make.
                 "checked": "document" if url else "root",
+                # And what the document said it was. Only a document that
+                # names somebody else's infores is evidence of another
+                # service: NameRes serves an OpenAPI document with no
+                # infores in it at all, and that settles nothing.
+                "infores": reported,
             }
             continue
         derived.setdefault(component.id, {})[env] = {

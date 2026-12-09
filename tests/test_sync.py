@@ -745,8 +745,9 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/openapi.json":
                 (200, _openapi("infores:svc"))})
-        result, accepted = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
+        result, accepted, reported = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
         assert accepted and result is not None and result.ok
+        assert reported == "infores:svc"
         assert endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
 
     def test_a_different_infores_is_rejected_and_the_body_removed(self, tmp_path):
@@ -757,10 +758,23 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/openapi.json":
                 (200, _openapi("infores:something-else"))})
-        result, accepted = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
-        assert not accepted
+        result, accepted, reported = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
+        assert not accepted and reported == "infores:something-else"
         # The request still happened, so the manifest still has to hear about it.
         assert result is not None and result.ok
+        assert not endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
+
+    def test_a_document_with_no_infores_is_rejected_and_says_so(self, tmp_path):
+        # NameRes serves an OpenAPI document with no infores. It cannot
+        # confirm the candidate, and the None it reports is what tells the
+        # page this is no evidence of another service.
+        component = _comp("svc", identifiers={"infores": "infores:svc"})
+        candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
+        fetcher = FakeFetcher({
+            "https://svc.ci.transltr.io/openapi.json": (200, _openapi(None))})
+        result, accepted, reported = _confirm_derived(
+            component, candidate, fetcher, tmp_path, 0)
+        assert not accepted and reported is None and result.ok
         assert not endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
 
     def test_no_recorded_infores_means_no_confirmation_is_possible(self, tmp_path):
@@ -772,7 +786,7 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/": (200, b"<html>something</html>"),
             "https://svc.ci.transltr.io/openapi.json": (200, _openapi(None))})
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, fetcher, tmp_path, 0)
         assert not accepted
         # The document is never asked for: there is no question it could
@@ -791,7 +805,7 @@ class TestConfirmDerived:
         candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
         fetcher = FakeFetcher(
             {}, default=OSError("nodename nor servname provided"))
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, fetcher, tmp_path, 0)
         assert not accepted
         assert "OSError" in result.error
@@ -799,7 +813,7 @@ class TestConfirmDerived:
     def test_an_unreachable_candidate_is_dropped(self, tmp_path):
         component = _comp("svc", identifiers={"infores": "infores:svc"})
         candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, FakeFetcher({}), tmp_path, 0)
         assert not accepted and result is not None and not result.ok
 
