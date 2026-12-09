@@ -205,6 +205,28 @@ class TestHelmDetail:
             f"image, and this one does: " + "; ".join(leaks)
         )
 
+    @pytest.mark.parametrize(
+        "chart",
+        _cached_charts(),
+        ids=lambda chart: chart or "no-charts-cached",
+    )
+    def test_a_service_carries_no_cpu_or_memory(self, chart):
+        # Requests and limits stay off the page: a published list of memory
+        # limits points at the easiest service to exhaust. An allowlist rather
+        # than a scan for `requests`/`limits`, so a renamed key cannot slip by.
+        if chart is None:
+            pytest.skip(
+                "data/sync/helm/ holds no charts; run `uv run sync-components`"
+            )
+        detail = helm_detail(
+            chart,
+            read_yaml(helm_file_path(SYNC_DIR, chart, "Chart.yaml")),
+            read_yaml(helm_file_path(SYNC_DIR, chart, "values.yaml")),
+            None,
+        )
+        for service in detail["services"]:
+            assert set(service) == {"name", "replicas"}, (chart, service)
+
     def test_the_image_scan_can_actually_fail(self):
         # Negative control for the scan above. A check that has never been seen
         # to fail is a check nobody can trust, and the charts it reads are all
@@ -254,9 +276,7 @@ class TestHelmDetail:
             {"resources": {"requests": {"cpu": "800m", "memory": "8Gi"}}},
             None,
         )
-        assert [s["name"] for s in detail["services"]] == ["test-harness"]
-        assert detail["services"][0]["requests"] == {"cpu": "800m", "memory": "8Gi"}
-        assert detail["services"][0]["limits"] is None
+        assert detail["services"] == [{"name": "test-harness", "replicas": None}]
 
     def test_a_list_item_with_resources_is_not_a_service(self):
         # answer-appraiser's `redis.master.initContainers[0]` has a resources
@@ -357,7 +377,7 @@ class TestHelmDetail:
         )
         assert detail["ingress_hosts"] == ["answerappraiser.renci.org", "b.example"]
 
-    def test_quantities_keep_the_charts_spelling(self):
+    def test_a_resources_block_marks_a_service_without_its_numbers(self):
         detail = helm_detail(
             "shepherd",
             {"name": "shepherd"},
@@ -371,11 +391,8 @@ class TestHelmDetail:
             },
             None,
         )
-        service = detail["services"][0]
-        # Never parsed into cores and bytes: a reader who checks the number
-        # against values.yaml must find the same characters there.
-        assert service["requests"] == {"cpu": "5000m", "memory": "20Gi"}
-        assert service["limits"] == {"cpu": "2", "memory": "22Gi"}
+        # The block says a workload is here; what it asks for is not read.
+        assert detail["services"] == [{"name": "arax_pathfinder", "replicas": None}]
 
     def test_a_zero_replica_count_is_a_zero_not_a_gap(self):
         # answer-appraiser scales `redis.replica` to 0 on purpose. A falsy test
@@ -391,8 +408,6 @@ class TestHelmDetail:
             {
                 "name": "redis.replica",
                 "replicas": 0,
-                "requests": None,
-                "limits": None,
             }
         ]
 

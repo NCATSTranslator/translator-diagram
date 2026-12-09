@@ -402,9 +402,9 @@ table.cv-envs td.env { text-align: left; }
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
 }
-/* Headers wrap here, which is the point: "Requests cpu / mem" on one line
-   costs the fourth column its place in a one-column layout, and a header
-   nobody can read is worse than a header on two lines. */
+/* Headers wrap here, which is the point: a long header on one line costs a
+   later column its place in a one-column layout, and a header nobody can
+   read is worse than a header on two lines. */
 .cv-t thead th {
   padding: 4px 10px 4px 0;
   border-bottom: 1px solid var(--hairline);

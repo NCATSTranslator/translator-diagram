@@ -45,8 +45,9 @@ fields:
       Container image tags (solr:9.1, renci-python-image:latest, ...). Beside
       the version grid they make a ready-made inventory to match against a CVE
       feed, with nothing to probe. The Component view does render Helm, but out of
-      the public `helm_charts` block, which carries capacity — replicas,
-      requests, limits, storage — and never an image repository or tag;
+      the public `helm_charts` block, which carries services, replicas,
+      storage and hosts — never an image, nor CPU and memory requests or
+      limits, which are not read at all (payload_details.py says why);
       tests/test_payload_details.py scans every cached chart's real output to
       keep it that way.
 
@@ -82,8 +83,9 @@ environment_fields: []
 #                      claim checkable by the reader.
 #   helm_charts        What each chart asks Kubernetes for. Read from
 #                      helxplatform/translator-devops, which is public, and it
-#                      is capacity rather than inventory: how many replicas and
-#                      how much memory, with no image to match a CVE against.
+#                      is shape rather than inventory: which services, how many
+#                      replicas, how much storage, with no image to match a CVE
+#                      against and no memory limit to aim at.
 #   helm_charts[].ingress_hosts
 #                      Chart *defaults*, not what ITRB deploys with, and
 #                      labelled as such wherever they are shown. The

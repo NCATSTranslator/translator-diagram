@@ -10,10 +10,19 @@ repositories and tags already have a payload field of their own, `helm_images`,
 and `config/privacy.yaml` withholds that field from the published page —
 alongside a grid of versions, a list of image tags is a CVE inventory, which is
 a different document from the one this dashboard is. So the chart reader below
-emits capacity and only capacity: replicas, resource requests and limits,
-storage sizes, ingress hosts. It never looks inside an `image:` mapping, and
-`tests/test_payload_details.py` scans every cached chart's real output for an
-image key or a registry hostname rather than trusting this paragraph.
+emits the shape of a deployment and only that: services and their replica
+counts, storage sizes, ingress hosts. It never looks inside an `image:`
+mapping, and `tests/test_payload_details.py` scans every cached chart's real
+output for an image key or a registry hostname rather than trusting this
+paragraph.
+
+**Nor CPU and memory requests and limits.** A service's resource numbers are as
+public as its image, in the same translator-devops chart, but a published page
+listing them points at the service with the lowest memory limit for anyone
+looking for one to exhaust. A `resources:` block is read for its presence
+alone, as the mark of a workload; the same scan checks no `requests` or
+`limits` key comes out. Anyone who needs the numbers has the "Chart source"
+link to values.yaml.
 
 Dict in, dict out, no I/O and no package imports, for the same reason
 `privacy.py` is a leaf: the shaping is where the mistakes are, and it should be
@@ -291,7 +300,7 @@ def helm_detail(
     values_yaml: Any,
     source_url: Any = None,
 ) -> dict[str, Any] | None:
-    """What a chart says should run, and how much of the cluster it asks for.
+    """What a chart says should run: its services, storage and hostnames.
 
     `chart_version` and `app_version` are kept apart and the second is never
     called "version". A chart version numbers the packaging; `appVersion`
@@ -354,15 +363,14 @@ def _read_values(
             # block (answer-appraiser and test-harness carry theirs at the root,
             # so the service is named for the chart) or a replica count
             # (shepherd's `arax_pathfinder`, answer-appraiser's `redis.master`).
-            resources = mapping(node.get("resources"))
+            # What is inside the resources block is not read: see the module
+            # docstring for why requests and limits stay off the page.
             services[name] = {
                 "name": name,
                 # `counted` and not `replicas or None`: answer-appraiser scales
                 # `redis.replica` to 0 on purpose, and a real zero is a fact
                 # about the chart where a None is a gap in our reading of it.
                 "replicas": replicas if counted else None,
-                "requests": _quantities(resources.get("requests")),
-                "limits": _quantities(resources.get("limits")),
             }
         for key in ("size", "storage"):
             if key not in node:
@@ -450,22 +458,12 @@ def _dependencies(value: Any) -> list[dict[str, str | None]]:
     ]
 
 
-def _quantities(block: Any) -> dict[str, str | None] | None:
-    """A `requests:` or `limits:` block as `{cpu, memory}`, or None if absent."""
-    if not isinstance(block, dict):
-        return None
-    return {
-        "cpu": _quantity(block.get("cpu")),
-        "memory": _quantity(block.get("memory")),
-    }
-
-
 def _quantity(value: Any) -> str | None:
     """One Kubernetes quantity, spelled the way the chart spelled it.
 
-    `4000m` and `20Gi` stay as they are. Parsing them into cores and bytes
-    would let the page show a number the chart does not contain, and the reader
-    who goes to check it against values.yaml would find something else there.
+    `20Gi` stays as it is. Parsing it into bytes would let the page show a
+    number the chart does not contain, and the reader who goes to check it
+    against values.yaml would find something else there.
     """
     if isinstance(value, str):
         return value.strip() or None

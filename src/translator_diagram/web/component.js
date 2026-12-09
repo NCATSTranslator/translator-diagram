@@ -545,8 +545,6 @@
     const services = list(chart.services).map((service) => [
       service.name ? mono(service.name) : "",
       val(service.replicas),
-      service.requests ? esc([service.requests.cpu, service.requests.memory].filter(filled).join(" / ")) : "",
-      service.limits ? esc([service.limits.cpu, service.limits.memory].filter(filled).join(" / ")) : "",
     ]);
     const deps = list(chart.dependencies).map((dep) => [
       dep.name ? mono(dep.name) : "",
@@ -577,7 +575,7 @@
       + (deps.length ? heading("Dependencies") + table(["Name", "Version", "Repository"], deps) : "")
       + (services.length
         ? heading("Services")
-          + table(["Service", "Replicas", "Requests cpu / mem", "Limits cpu / mem"], services)
+          + table(["Service", "Replicas"], services)
         : "")
       + (storage.length ? heading("Storage") + table(["Volume", "Size"], storage) : "")
       + (hosts.length
