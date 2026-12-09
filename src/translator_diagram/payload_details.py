@@ -500,8 +500,12 @@ def same_version(a: str | None, b: str | None) -> bool:
     `1.5.2`. Anything cleverer — stripping suffixes, comparing as semver —
     would start claiming matches that are not there, and a wrong release-notes
     link is worse than none.
+
+    Anything but two non-blank strings is no match, rather than an error: the
+    versions come from other people's documents, and one that slipped past a
+    reader as a number would otherwise end the build at `.strip()`.
     """
-    if not a or not b:
+    if not (isinstance(a, str) and isinstance(b, str) and a.strip() and b.strip()):
         return False
     return a.strip().lower().removeprefix("v") == b.strip().lower().removeprefix("v")
 

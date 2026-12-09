@@ -420,6 +420,11 @@ class TestHelmDetail:
 
 
 class TestSameVersion:
+    @pytest.mark.parametrize("other", [1.5, None, "", "  ", ["1.5"]])
+    def test_anything_but_a_string_is_no_match(self, other):
+        assert not same_version("1.5", other)
+        assert not same_version(other, "1.5")
+
     def test_the_v_prefix_is_ignored(self):
         # NameResolution tags v1.5.2 and reports 1.5.2.
         assert same_version("v1.5.2", "1.5.2")
