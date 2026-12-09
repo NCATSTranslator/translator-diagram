@@ -335,22 +335,27 @@ def _rejection_reason(verdict: dict[str, Any]) -> str:
     saw. An error is the DNS failure nine of these are — `curl` exits 6 and
     the manifest records a URLError.
 
-    A 200 says two different things depending on what was asked, which is why
-    the verdict records that too. To a document check it is the dangerous
-    case: something is serving at the predicted address and the infores it
-    reports is somebody else's, which is the whole reason the confirmation
-    step exists. To a root probe — all a component with no infores can be
-    given — it is only "something answers here", and calling that another
-    service would be inventing the finding rather than making it. That one is
-    worth a person looking at: a live host under the conventional name and
-    nothing in this repository able to confirm it.
+    A 200 says two different things depending on what was asked and what came
+    back, which is why the verdict records both. A document reporting
+    somebody else's infores is the dangerous case: something is serving at
+    the predicted address and says it is another component, which is the
+    whole reason the confirmation step exists. Anything else that answered —
+    a root probe, all a component with no infores can be given, or a
+    document that names no infores (NameRes's has none) or is not JSON — is
+    only "something answers here", and calling that another service would be
+    inventing the finding rather than making it. That one is worth a person
+    looking at: a live host under the conventional name and nothing in this
+    repository able to confirm it. A rejection recorded before the verdict
+    carried `infores` reads as the weaker one; the next sync re-probes it
+    (`sync._predates_infores`).
 
     Anything else was asked and did not settle it.
     """
     if verdict.get("error"):
         return "no-such-host"
     if verdict.get("status") == 200:
-        return "another-service" if verdict.get("checked") == "document" else "unverified-host"
+        names_another = verdict.get("checked") == "document" and verdict.get("infores")
+        return "another-service" if names_another else "unverified-host"
     return "not-confirmed"
 
 

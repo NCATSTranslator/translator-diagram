@@ -432,7 +432,8 @@ rendering, and says something that is not true.
   page and this module cannot come to disagree about it. The distinctions it
   draws are the ones that were being lost: an endpoint that 404s against one
   that was never recorded, a host that does not resolve against one that
-  answers as another service, a 200 that was HTML against a 200 with no
+  answers as another service (its document names another infores; one that
+  names none is only unconfirmed), a 200 that was HTML against a 200 with no
   version in it. `SyncedData.openapi_outcome` is what makes the last of those
   visible: `synced.openapi` answers None for "not fetched", "not JSON" and
   "fetch failed" alike, which is three findings wearing one face.

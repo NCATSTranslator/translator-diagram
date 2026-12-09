@@ -745,8 +745,9 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/openapi.json":
                 (200, _openapi("infores:svc"))})
-        result, accepted = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
+        result, accepted, reported = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
         assert accepted and result is not None and result.ok
+        assert reported == "infores:svc"
         assert endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
 
     def test_a_different_infores_is_rejected_and_the_body_removed(self, tmp_path):
@@ -757,10 +758,23 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/openapi.json":
                 (200, _openapi("infores:something-else"))})
-        result, accepted = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
-        assert not accepted
+        result, accepted, reported = _confirm_derived(component, candidate, fetcher, tmp_path, 0)
+        assert not accepted and reported == "infores:something-else"
         # The request still happened, so the manifest still has to hear about it.
         assert result is not None and result.ok
+        assert not endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
+
+    def test_a_document_with_no_infores_is_rejected_and_says_so(self, tmp_path):
+        # NameRes serves an OpenAPI document with no infores. It cannot
+        # confirm the candidate, and the None it reports is what tells the
+        # page this is no evidence of another service.
+        component = _comp("svc", identifiers={"infores": "infores:svc"})
+        candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
+        fetcher = FakeFetcher({
+            "https://svc.ci.transltr.io/openapi.json": (200, _openapi(None))})
+        result, accepted, reported = _confirm_derived(
+            component, candidate, fetcher, tmp_path, 0)
+        assert not accepted and reported is None and result.ok
         assert not endpoint_path(tmp_path, "openapi", "svc", "ci").exists()
 
     def test_no_recorded_infores_means_no_confirmation_is_possible(self, tmp_path):
@@ -772,7 +786,7 @@ class TestConfirmDerived:
         fetcher = FakeFetcher({
             "https://svc.ci.transltr.io/": (200, b"<html>something</html>"),
             "https://svc.ci.transltr.io/openapi.json": (200, _openapi(None))})
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, fetcher, tmp_path, 0)
         assert not accepted
         # The document is never asked for: there is no question it could
@@ -791,7 +805,7 @@ class TestConfirmDerived:
         candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
         fetcher = FakeFetcher(
             {}, default=OSError("nodename nor servname provided"))
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, fetcher, tmp_path, 0)
         assert not accepted
         assert "OSError" in result.error
@@ -799,7 +813,7 @@ class TestConfirmDerived:
     def test_an_unreachable_candidate_is_dropped(self, tmp_path):
         component = _comp("svc", identifiers={"infores": "infores:svc"})
         candidate = Deployment(env="ci", url="https://svc.ci.transltr.io/")
-        result, accepted = _confirm_derived(
+        result, accepted, _ = _confirm_derived(
             component, candidate, FakeFetcher({}), tmp_path, 0)
         assert not accepted and result is not None and not result.ok
 
@@ -974,6 +988,35 @@ class TestNegativeCaching:
         after = json.loads(derived_path(tmp_path).read_text())
         assert "ci" not in after["confirmed"].get("svc", {})
         assert "ci" in after["rejected"]["svc"]
+
+    def test_a_rejection_records_the_infores_the_document_reported(self, tmp_path):
+        # The page tells "another component" from "unconfirmed" by this field
+        # alone, so a run that stops writing it hides the case the check is for.
+        component = _comp(
+            "svc",
+            identifiers={"infores": "infores:svc"},
+            environments={"prod": Deployment(env="prod", url="https://svc.transltr.io/")},
+        )
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, self._smartapi([])),
+            "https://svc.ci.transltr.io/openapi.json": (200, _openapi("infores:other")),
+            "https://svc.test.transltr.io/openapi.json": (200, _openapi(None)),
+        })
+        sync([component], tmp_path, fetcher=fetcher, max_age=0)
+        rejected = json.loads(derived_path(tmp_path).read_text())["rejected"]["svc"]
+        assert rejected["ci"]["infores"] == "infores:other"
+        assert "infores" in rejected["test"] and rejected["test"]["infores"] is None
+
+    def test_a_rejection_that_predates_infores_is_reprobed(self, tmp_path):
+        # Fresh, but it cannot say whether the host named another component.
+        _Probes(tmp_path).rejected(
+            "test", "https://svc.test.transltr.io/", checked_at=now(),
+            status=200, error=None, checked="document",
+        )
+        fetcher = FakeFetcher({SMARTAPI_QUERY: (200, self._smartapi(
+            [{"url": "https://svc.ci.transltr.io/", "x-maturity": "staging"}]))})
+        sync([self._component()], tmp_path, fetcher=fetcher, max_age=9999)
+        assert [u for u in fetcher.urls if "svc.test.transltr.io" in u]
 
     def test_an_unreadable_derived_file_does_not_stop_the_run(self, tmp_path):
         derived_path(tmp_path).write_text("{not json")

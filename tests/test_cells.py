@@ -371,7 +371,7 @@ class TestCellReasons:
         # OpenAPI document it returned reports somebody else's infores.
         probes = _Probes(tmp_path).rejected(
             "prod", "https://svc.transltr.io/",
-            status=200, error=None, checked="document",
+            status=200, error=None, checked="document", infores="infores:other",
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["prod"]
         assert cell["reason"] == "the address serves another component"
@@ -384,6 +384,18 @@ class TestCellReasons:
         probes = _Probes(tmp_path).rejected(
             "test", "https://svc.test.transltr.io/",
             status=200, error=None, checked="root",
+        )
+        cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["test"]
+        assert cell["reason"] == "a host answers, unconfirmed"
+
+    def test_a_document_that_names_no_infores_settles_nothing(self, tmp_path):
+        # NameRes's ci and test hosts serve its OpenAPI document with no
+        # infores in it. That is not somebody else's service, only one this
+        # repository cannot confirm, and a severe "another component" for it
+        # would be a false alarm about a healthy deployment.
+        probes = _Probes(tmp_path).rejected(
+            "test", "https://svc.test.transltr.io/",
+            status=200, error=None, checked="document", infores=None,
         )
         cell = build_rows([_comp("svc")], probes.build())[0]["environments"]["test"]
         assert cell["reason"] == "a host answers, unconfirmed"
