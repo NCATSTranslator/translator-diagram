@@ -403,12 +403,29 @@ def _row_fields_saying(name: str) -> set[str]:
     return {name, key} | siblings
 
 
+CELL_ALSO_WITHHELD = {
+    "babel": ("data_release",),
+    "biolink": ("data_release",),
+    "data_release": ("babel", "biolink"),
+}
+"""Cell fields withheld together, read like `ALSO_WITHHELD`. `data_release`
+is the Babel and Biolink releases joined into one string ("babel 2025sep1 ·
+biolink v4.2.0"), kept because it is a payload key, so withholding either
+axis empties it and withholding it empties both axes. A new data axis needs
+no entry: `data_release` holds only these two."""
+
+
 def _cell_keys_for(cell: dict[str, Any], name: str) -> list[str]:
     """Cell field `name` and what is spelled after it: `biolink` and its
     `biolink_source`, `biolink_url` and `biolink_declared`. Every such group in
     a cell is spelled this way, so the rule is the prefix rather than a list a
-    new data axis would be missing from."""
-    return [key for key in cell if key == name or key.startswith(f"{name}_")]
+    new data axis would be missing from. Then the same for each field
+    `CELL_ALSO_WITHHELD` adds."""
+    names = (name, *CELL_ALSO_WITHHELD.get(name, ()))
+    return [
+        key for key in cell
+        if any(key == each or key.startswith(f"{each}_") for each in names)
+    ]
 
 
 def _row_fields_withheld_with(name: str) -> list[str]:

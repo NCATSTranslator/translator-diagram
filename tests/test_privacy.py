@@ -417,6 +417,22 @@ class TestApply:
         assert (ci["biolink"], ci["biolink_source"], ci["biolink_declared"]) == (None, None, None)
         assert row["environments"]["prod"]["findings"][0]["text"] == "serves a web page"
 
+    def test_data_release_goes_with_either_axis_and_takes_both(self):
+        def cell():
+            return {
+                "babel": "2025sep1", "biolink": "v4.2.0",
+                "data_release": "babel 2025sep1 · biolink v4.2.0",
+            }
+        for withheld, emptied in (
+            ("biolink", {"biolink", "data_release"}),
+            ("babel", {"babel", "data_release"}),
+            ("data_release", {"babel", "biolink", "data_release"}),
+        ):
+            rows = [{"id": "keep", "environments": {"ci": cell()}}]
+            kept, _ = apply(rows, _policy(environment_fields=[withheld]))
+            ci = kept[0]["environments"]["ci"]
+            assert {key for key, value in ci.items() if value is None} == emptied
+
     def test_a_withheld_id_in_a_finding_is_scrubbed_not_fatal(self):
         """`unreleased` quotes a repository's name, which is not ours to edit."""
         rows = [
@@ -868,6 +884,14 @@ class TestVerify:
         payload = {"rows": [{"id": "keep", "otel_presence": [{"service": "svc"}]}]}
         with pytest.raises(click.ClickException, match="otel_presence"):
             verify(payload, _policy(fields=["otel_services"]))
+
+    def test_the_joined_data_release_is_caught_with_either_axis(self):
+        payload = {
+            "rows": [{"id": "keep", "environments": {"ci": {"data_release": "biolink v4.2.0"}}}]
+        }
+        for axis in ("biolink", "babel"):
+            with pytest.raises(click.ClickException, match="data_release"):
+                verify(payload, _policy(environment_fields=[axis]))
 
     def test_a_cell_key_spelled_after_a_withheld_one_is_caught(self):
         payload = {

@@ -1084,6 +1084,18 @@ class TestRefFetches:
             commit_path(tmp_path, "biolink/biolink-model", "0123abcd"),
         )]
 
+    def test_a_throttled_lookup_is_reported(self):
+        # The lookups run last, when an unauthenticated budget is most
+        # likely spent; silence would read as "no such commit".
+        from translator_diagram.fetch import FetchResult
+        from translator_diagram.sync import _report_throttled
+        lines = []
+        _report_throttled([FetchResult(
+            url="https://api.github.com/repos/biolink/biolink-model/commits/0123abcd",
+            path="refs/biolink/biolink-model/commits/0123abcd.json", status=403,
+        )], lines.append)
+        assert any("1 GitHub API calls were rate-limited" in line for line in lines)
+
     def test_no_hash_plans_nothing(self, tmp_path):
         _Probes(tmp_path).body("status", "ci", {"biolink_model": {"tag": "master"}})
         assert _plan_commit_lookups(tmp_path, {}) == []

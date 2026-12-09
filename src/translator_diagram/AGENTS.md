@@ -356,7 +356,8 @@ policy names; add a derived field there when you add it.
 
 Withholding reaches what repeats the value too. Row fields reading one file key
 go together, cell keys spelled after a withheld one (`biolink`, `biolink_declared`)
-go with it, and a finding quoting a withheld value is dropped. Findings are found
+go with it, `data_release` goes with either axis it joins (`CELL_ALSO_WITHHELD`),
+and a finding quoting a withheld value is dropped. Findings are found
 by their text rather than listed, so a new one that quotes a value needs nothing
 here. One that puts a row or environment field's conclusion into words
 without quoting it, as `no-chart` does for `helm_status` and `unregistered`
@@ -408,6 +409,20 @@ rendering, and says something that is not true.
   *not* gated: neither says anything about what is running now, and dropping
   a cached release list because GitHub rate-limited the run would lose real
   information.
+- **A version it read as a number.** An OpenAPI `info.version` or a chart's
+  `appVersion` written unquoted (`1.5`) arrives as a float, and `1.10` is
+  already 1.1, so the string meant is gone and `str` of it would name a
+  release that was never made. Every version reader takes strings only
+  (`cells._openapi_facts`, `_helm_facts`, `helm_detail`), the cell says
+  "API document's version is a number, not text" rather than "has no
+  version", and `same_version` answers no match for anything but two strings
+  rather than raising, so a reader that misses one cannot end the build.
+  Recovering the string would mean reading the raw scalar out of the YAML;
+  it is not done because no chart a component claims needs it. To check
+  that still holds after `uv run sync-components`, list the charts that
+  write one,
+  `grep -lE '^appVersion: *[0-9]+(\.[0-9]+)? *$' data/sync/helm/*/Chart.yaml`,
+  and look for each in `catalog/components/*.yaml` under `helm_chart`.
 - **A data release as a software version.** `/status` has no Translator-wide
   schema, so the version is the first `*_version` key — with `babel_version`,
   `biolink_version`, `biolink_model_version` and `trapi_version` excluded, or a
@@ -419,9 +434,11 @@ rendering, and says something that is not true.
   release; a branch is the moderate finding `release-is-branch`; a value
   that is none of these is the severe `release-unresolved`. A tag beats a
   branch of the same name — biolink-model has both a tag `v4.4.3` and a
-  branch `4.4.3` — and the `v` prefix is ignored. With no refs cached (an
-  older cache, a throttled run) the build says nothing rather than calling
-  every value unresolved.
+  branch `4.4.3` — and the `v` prefix is ignored. Only a tag is said
+  while either the tag list or the branch list is missing (an older cache,
+  a throttled call), since the value may be in the missing one; and a hash
+  is unresolved only when GitHub answered its lookup this run with no such
+  commit, never because the lookup was throttled or not made.
 - **One Biolink where there are two.** The tag a deployment has *loaded*
   (`biolink_model.tag` in /status) and the version its API *declares*
   (`x-translator.biolink-version`) are two claims. The cell's `biolink` is
@@ -435,7 +452,9 @@ rendering, and says something that is not true.
   there is nothing to say, so the page never draws a glyph for an empty
   finding. A version matching no release is a finding only where the
   repository publishes releases at all: twelve of nineteen publish none,
-  and a glyph on every one of their cells is a glyph nobody reads.
+  and a glyph on every one of their cells is a glyph nobody reads. Nor
+  where the cached list is one full page of 100, which may stop short of
+  the release a cell runs.
 - **An odd one out where there is none.** A tie in a version split marks *every*
   reporting environment. `Counter.most_common` breaks ties by insertion order,
   which here is column order, so two-against-two used to tint whichever pair sat

@@ -435,6 +435,14 @@ class TestCellReasons:
         assert cell["document"] == "no-version"
         assert cell["reason"] == "API document has no version"
 
+    def test_up_with_a_document_whose_version_is_a_number(self, tmp_path):
+        probes = (_Probes(tmp_path)
+                  .probe("ci", 200)
+                  .document("openapi", "ci", 200, {"info": {"version": 1.5}}))
+        cell = _cell(probes)
+        assert cell["document"] == "numeric-version"
+        assert cell["reason"] == "API document's version is a number, not text"
+
     def test_a_status_body_with_no_version_says_so_too(self, tmp_path):
         probes = (_Probes(tmp_path)
                   .probe("ci", 200)
@@ -868,6 +876,8 @@ class TestReleaseResolution:
         "tags": {"v4.4.3": "aaaa1111" * 5, "v4.4.2": "bbbb2222" * 5},
         "heads": {"master": "cccc3333" * 5, "4.4.3": "dddd4444" * 5},
         "commits": {"eeee5555" * 5},
+        # What GitHub answered "no such commit" for this run.
+        "absent": {"0123abc"},
     }
 
     def test_a_tag_with_or_without_its_v(self):
@@ -892,6 +902,30 @@ class TestReleaseResolution:
         from translator_diagram.cells import resolve_release
         assert resolve_release("master", None) is None
         assert resolve_release("", self.REFS) is None
+
+    def test_a_hash_no_lookup_answered_for_is_no_verdict(self):
+        # Throttled or never made: no file and no 404/422 in the manifest.
+        from translator_diagram.cells import resolve_release
+        assert resolve_release("456def0", self.REFS) is None
+
+    def test_with_one_list_missing_only_a_tag_is_said(self):
+        # A throttled `heads` call: `master` may be a branch in it, and a
+        # branch may be a tag in a missing `tags`.
+        from translator_diagram.cells import resolve_release
+        no_heads = {**self.REFS, "heads": None}
+        assert resolve_release("v4.4.3", no_heads) == "tag"
+        assert resolve_release("master", no_heads) is None
+        assert resolve_release("v9.9.9", no_heads) is None
+        assert resolve_release("master", {**self.REFS, "tags": None}) is None
+
+    def test_a_finding_sits_beside_the_axis_it_checked(self, tmp_path, monkeypatch):
+        # Babel will join DATA_AXIS_REPOS; its findings must not mark Biolink.
+        from translator_diagram import cells
+        monkeypatch.setitem(cells.DATA_AXIS_REPOS, "babel", "x/babel")
+        synced = _Probes(tmp_path).refs("x/babel", tags={"2025sep1": "a" * 40}, heads={"main": "b" * 40}).build()
+        [found] = cells._release_findings("babel", [("loads", "main")], synced)
+        assert (found["key"], found["about"]) == ("release-is-branch", "babel")
+        assert found["text"] == "loads Babel main, a branch of x/babel rather than a release"
 
     def _ci(self, tmp_path, status, openapi=None, refs=True):
         probes = _Probes(tmp_path).probe("ci", 200).body("status", "ci", status)
@@ -929,6 +963,15 @@ class TestReleaseResolution:
         )
         assert [f["key"] for f in cell["findings"]] == ["release-is-branch"]
 
+    def test_a_declared_biolink_that_is_not_a_string_is_no_claim(self, tmp_path):
+        # `biolink-version: 4.2`, a JSON number, used to reach `.strip()`.
+        cell = self._ci(
+            tmp_path, {"version": "1", "biolink_model": {"tag": "v4.4.3"}},
+            openapi={"info": {"version": "1", "x-translator": {"biolink-version": 4.2}}},
+        )
+        assert (cell["biolink"], cell["biolink_declared"]) == ("v4.4.3", None)
+        assert "findings" not in cell
+
     def test_no_refs_cached_means_no_claim(self, tmp_path):
         cell = self._ci(tmp_path, {"version": "1", "biolink_model": {"tag": "master"}}, refs=False)
         assert "findings" not in cell
@@ -946,3 +989,30 @@ class TestUnderscoreBiolink:
         component = _comp("svc", identifiers={"smartapi": "abc"})
         cell = build_rows([component], synced)[0]["environments"]["prod"]
         assert (cell["biolink"], cell["biolink_source"]) == ("4.3.2", "smartapi")
+
+
+class TestNumericVersions:
+    """A version given as a number is no version, because `1.10` has already
+    been read as 1.1 and cannot be turned back into the string meant."""
+
+    def _ci(self, tmp_path, document=None, chart=None):
+        probes = _Probes(tmp_path).probe("ci", 200)
+        if document is not None:
+            probes.document("openapi", "ci", 200, document, url="https://svc.ci/")
+        if chart is not None:
+            probes.chart("svc", chart=chart)
+        probes.releases("a/b", [{"tag_name": "v1.5", "html_url": "x", "published_at": "2026-08-01T00:00:00Z"}])
+        component = _comp(
+            "svc", identifiers={"helm_chart": "svc"} if chart is not None else {},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+            repositories=[{"url": "https://github.com/a/b", "role": "source"}],
+        )
+        return build_rows([component], probes.build())[0]["environments"]["ci"]
+
+    def test_an_openapi_version_given_as_a_number(self, tmp_path):
+        cell = self._ci(tmp_path, {"info": {"version": 1.5, "x-trapi": {"version": 1.5}}})
+        assert (cell["version"], cell["trapi"], cell["document"]) == (None, None, "numeric-version")
+
+    def test_a_chart_app_version_given_as_a_number(self, tmp_path):
+        cell = self._ci(tmp_path, chart="appVersion: 1.5\n")
+        assert cell["version"] is None

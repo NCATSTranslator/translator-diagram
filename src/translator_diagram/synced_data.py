@@ -26,6 +26,7 @@ from typing import Any
 from .charts import chart_dirs, chart_meta
 from .components import OTEL_ENVIRONMENTS, Deployment
 from .files import (
+    RELEASES_PER_PAGE,
     chart_commit_path,
     commit_path,
     confirmed_hosts,
@@ -48,7 +49,7 @@ from .files import (
     smartapi_hits,
     smartapi_path,
 )
-from .payload_details import mapping, text
+from .payload_details import mapping, number, text
 
 
 def _read_json_list(path: Path) -> list[Any]:
@@ -154,8 +155,15 @@ class SyncedData:
         having asked.
 
         So: None where this run fetched nothing at that path, `"not-json"`
-        where a 200 was not a document, `"no-version"` where it was a document
-        with no `info.version`, and `"version"` where there is one to show.
+        where a 200 was not a document, `"numeric-version"` where its
+        `info.version` is a JSON number rather than a string, `"no-version"`
+        where it was a document with no `info.version`, and `"version"` where
+        there is one to show.
+
+        A number gets its own word because the cell, which reads strings only
+        (`cells._openapi_facts`), shows no version for it, and "has no version"
+        would send the reader to a document that plainly has one. The fix is
+        upstream: quote it.
         """
         fetch = self.statuses.get(endpoint_key("openapi", component_id, env))
         if not fetch or fetch.get("status") != 200 or fetch.get("error"):
@@ -165,9 +173,10 @@ class SyncedData:
         document = self._body("openapi", component_id, env)
         if not isinstance(document, dict):
             return "not-json"
-        info = document.get("info")
-        version = info.get("version") if isinstance(info, dict) else None
-        return "version" if version else "no-version"
+        version = mapping(document.get("info")).get("version")
+        if number(version) is not None:
+            return "numeric-version"
+        return "version" if text(version) else "no-version"
 
     def _endpoint_body(
         self, kind: str, component_id: str, env: str
@@ -226,29 +235,53 @@ class SyncedData:
             ],
         )
 
+    def releases_complete(self, repo: str | None) -> bool:
+        """Whether `releases(repo)` is every release, rather than one full
+        page that may have stopped short of the older ones."""
+        return len(self.releases(repo)) < RELEASES_PER_PAGE
+
     def refs(self, repo: str | None) -> dict[str, Any] | None:
         """One repository's tags, branches and looked-up commits, or None.
 
-        `{"tags": {name: sha}, "heads": {name: sha}, "commits": {sha}}`. None
-        when neither ref list is cached — an older cache, or a run GitHub
-        throttled — and the build then makes no claim about whether a
-        reported version resolves: not gated on this run's manifest, like
-        the release lists, because a stale tag list is still a tag list.
+        `{"tags": {name: sha} | None, "heads": {name: sha} | None, "commits":
+        {sha}, "absent": {sha}}`. A list is None when it is not cached (an
+        older cache, or a run GitHub throttled) or is not a ref list, and the
+        whole answer is None when both are; `cells.resolve_release` then
+        makes no claim that needs the missing list. Not gated on this run's
+        manifest, like the release lists, because a stale tag list is still
+        a tag list.
+
+        `commits` are the hashes a lookup found; `absent` those this run's
+        lookup was told do not exist (404 or 422). A hash in neither was not
+        answered for, and is no evidence either way.
         """
         if not repo:
             return None
 
         def load() -> dict[str, Any] | None:
-            tags = read_json(refs_path(self.root, repo, "tags"))
-            heads = read_json(refs_path(self.root, repo, "heads"))
-            if tags is None and heads is None:
+            tags, heads = (
+                read_json(refs_path(self.root, repo, kind)) for kind in ("tags", "heads")
+            )
+            if not isinstance(tags, list) and not isinstance(heads, list):
                 return None
+            folder = commit_path(self.root, repo, "x").parent
             commits = {
                 path.stem.lower()
-                for path in commit_path(self.root, repo, "x").parent.glob("*.json")
+                for path in folder.glob("*.json")
                 if isinstance(read_json(path), dict)
             }
-            return {"tags": ref_names(tags), "heads": ref_names(heads), "commits": commits}
+            absent = {
+                Path(path).stem.lower()
+                for path, fetch in self.statuses.items()
+                if Path(path).parent == folder.relative_to(self.root)
+                and fetch.get("status") in (404, 422)
+            }
+            return {
+                "tags": ref_names(tags) if isinstance(tags, list) else None,
+                "heads": ref_names(heads) if isinstance(heads, list) else None,
+                "commits": commits,
+                "absent": absent,
+            }
 
         return self._once(("refs", repo), load)
 

@@ -570,6 +570,12 @@ class TestUnreleased:
             "text": "1.0.0 matches no release of a/b",
         }]
 
+    def test_a_full_page_of_releases_flags_nothing(self, synced, component):
+        # One page of 100 may stop short of the release a cell runs.
+        page = [_release(f"v2.0.{n}") for n in range(100)]
+        envs = self._with(synced, component, page)
+        assert all("findings" not in cell for cell in envs.values())
+
     def test_a_repository_with_no_releases_flags_nothing(self, synced, component):
         # Twelve of nineteen publish none; a glyph on every one of their cells
         # would be a glyph nobody reads.

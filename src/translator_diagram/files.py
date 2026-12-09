@@ -119,6 +119,11 @@ def otel_path(root: Path, env: str) -> Path:
     return root / "otel" / f"{env}.json"
 
 
+RELEASES_PER_PAGE = 100
+"""How many releases one GitHub releases call returns, and `sync` makes one:
+a cached list this long may be missing older releases."""
+
+
 def releases_path(root: Path, repo: str) -> Path:
     """One source repository's GitHub releases; `repo` is `owner/name`."""
     return root / "releases" / f"{repo}.json"
