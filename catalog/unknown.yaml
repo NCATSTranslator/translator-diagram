@@ -488,14 +488,18 @@ helm_charts:
   #
   # Known, not in the sheet, and not expected to get component files.
 
-  - name: graph-registry
+  - name: robokop-atlas
     status: out-of-scope
     first_seen: "2026-09-02"
     component: null
     evidence: >-
       Chart.yaml's description says this is "A FastAPI application to
       explore metadata for graphs ingested into Robokop." — a ROBOKOP-stack
-      utility, not a component recorded here.
+      utility, not a component recorded here. The directory was
+      helm/graph-registry until translator-devops f4298c08a0 ("rename
+      graph-registry -> robokop-atlas", 2026-10-08), and Chart.yaml still
+      says `name: graph-registry`; first_seen is when it was seen under
+      that name.
 
   - name: landing-page
     status: out-of-scope
