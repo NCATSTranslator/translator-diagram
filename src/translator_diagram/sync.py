@@ -47,6 +47,7 @@ from .fetch import (
     probe_to,
 )
 from .files import (
+    RELEASES_PER_PAGE,
     chart_commit_path,
     commit_path,
     confirmed_hosts,
@@ -96,7 +97,9 @@ OTEL_COLLECTORS = {
     "prod": "https://translator-otel.transltr.io/api/services",
 }
 
-GITHUB_RELEASES = "https://api.github.com/repos/{repo}/releases?per_page=100"
+GITHUB_RELEASES = (
+    f"https://api.github.com/repos/{{repo}}/releases?per_page={RELEASES_PER_PAGE}"
+)
 """Every release of one repository, newest first.
 
 The whole list rather than the newest few, because prod routinely runs an
@@ -106,6 +109,8 @@ someone is looking at.
 
 ponytail: one page. A repository with more than 100 releases would lose its
 oldest, which nothing here has; paginating means following the Link header.
+A full page is read as possibly incomplete, so a version missing from it
+gets no `unreleased` finding (`rows._mark_running_release`), only no link.
 """
 
 DEVOPS_RAW = (

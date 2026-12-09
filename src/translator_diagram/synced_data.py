@@ -26,6 +26,7 @@ from typing import Any
 from .charts import chart_dirs, chart_meta
 from .components import OTEL_ENVIRONMENTS, Deployment
 from .files import (
+    RELEASES_PER_PAGE,
     chart_commit_path,
     commit_path,
     confirmed_hosts,
@@ -225,6 +226,11 @@ class SyncedData:
                 if isinstance(entry, dict)
             ],
         )
+
+    def releases_complete(self, repo: str | None) -> bool:
+        """Whether `releases(repo)` is every release, rather than one full
+        page that may have stopped short of the older ones."""
+        return len(self.releases(repo)) < RELEASES_PER_PAGE
 
     def refs(self, repo: str | None) -> dict[str, Any] | None:
         """One repository's tags, branches and looked-up commits, or None.

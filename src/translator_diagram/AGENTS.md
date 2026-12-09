@@ -438,7 +438,9 @@ rendering, and says something that is not true.
   there is nothing to say, so the page never draws a glyph for an empty
   finding. A version matching no release is a finding only where the
   repository publishes releases at all: twelve of nineteen publish none,
-  and a glyph on every one of their cells is a glyph nobody reads.
+  and a glyph on every one of their cells is a glyph nobody reads. Nor
+  where the cached list is one full page of 100, which may stop short of
+  the release a cell runs.
 - **An odd one out where there is none.** A tie in a version split marks *every*
   reporting environment. `Counter.most_common` breaks ties by insertion order,
   which here is column order, so two-against-two used to tint whichever pair sat
