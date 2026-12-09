@@ -144,7 +144,10 @@ def _last_updated(
 
 
 def _mark_running_release(
-    cells: dict[str, dict[str, Any]], chips: list[dict[str, Any]], repo: str | None
+    cells: dict[str, dict[str, Any]],
+    chips: list[dict[str, Any]],
+    repo: str | None,
+    complete: bool,
 ) -> None:
     """Date each environment by the release it is running, where one matches.
 
@@ -156,7 +159,9 @@ def _mark_running_release(
 
     A version that matches nothing is a finding only where the repository
     publishes releases at all: twelve of nineteen publish none, and flagging
-    every cell of theirs would teach the reader to ignore the glyph.
+    every cell of theirs would teach the reader to ignore the glyph. Nor
+    where the release list is one full page (`complete` false), which may
+    have stopped short of the release a cell is running.
     """
     for cell in cells.values():
         version = cell.get("version")
@@ -169,7 +174,7 @@ def _mark_running_release(
                 cell["release_url"] = chip["url"]
                 break
         else:
-            if chips:
+            if chips and complete:
                 _note(cell, _finding("unreleased", version=version, repo=repo))
 
 
@@ -376,7 +381,10 @@ def _cells_for(
 
 
 def _releases_for(
-    releases: list[dict[str, Any]], cells: dict[str, dict[str, Any]], repo: str | None
+    releases: list[dict[str, Any]],
+    cells: dict[str, dict[str, Any]],
+    repo: str | None,
+    complete: bool,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The release detail and chips for one row, and the cells marked by them.
 
@@ -388,7 +396,7 @@ def _releases_for(
         {version for cell in cells.values() if (version := cell.get("version"))},
     )
     chips = _release_chips(detail)
-    _mark_running_release(cells, chips, repo)
+    _mark_running_release(cells, chips, repo, complete)
     return detail, chips
 
 
@@ -446,7 +454,9 @@ def build_rows(
         cells = _cells_for(component, record, helm, synced)
         source_repo = github_repo(component.repository("source"))
         releases = synced.releases(source_repo)
-        detail, chips = _releases_for(releases, cells, source_repo)
+        detail, chips = _releases_for(
+            releases, cells, source_repo, synced.releases_complete(source_repo)
+        )
         uptime = ((record.get("_status") or {}).get("uptime_status")) or None
         presence = otel_presence(component.otel_services, synced.otel)
         chart_status = helm_status(component, charts)

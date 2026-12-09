@@ -23,7 +23,14 @@ from .components import (
 )
 from .deployments import deployments_from_smartapi
 from .files import PROBE_KINDS, endpoint_key
-from .payload_details import mapping, number, same_version, strings, translator_info
+from .payload_details import (
+    mapping,
+    number,
+    same_version,
+    strings,
+    text,
+    translator_info,
+)
 from .synced_data import SyncedData
 
 # Ordered best to worst, and the order `build_cell` actually asks in: two live
@@ -86,6 +93,7 @@ CELL_REASONS = {
     "unreachable": "not answering",
     "html-document": "serves a web page, not an API document",
     "no-version-in-document": "API document has no version",
+    "numeric-version-in-document": "API document's version is a number, not text",
     "http-error": "API document answered HTTP {code}",
     "no-endpoint": "no version endpoint to read",
     "no-document": "no API document found",
@@ -104,9 +112,10 @@ def _reason(key: str, **fmt: Any) -> dict[str, Any]:
 
 # Things a reader should know about a deployment or a component that are not
 # its version and not why it has none: inconsistencies between two sources
-# that each claim to describe it. Each used to be shown its own way, as a
-# caption in the cell, a line in the expansion or a section of the Component
-# view, so a reader had to know where to look. Now each is one entry here.
+# that each claim to describe it. They are one table, drawn one way
+# everywhere, so a reader looks in one place for all of them rather than
+# having to know which caption, expansion line or Component view section
+# holds which.
 #
 # Three fields per key. The severity is one of SEVERITIES, which the page
 # draws as three shapes (not three colours: a reader who cannot tell red
@@ -152,7 +161,8 @@ FINDINGS = {
     # A reported data version checked against the repository it is released
     # from (components.DATA_AXIS_REPOS). A branch name says which line of
     # development, never which release; a value that is no tag, branch or
-    # commit says nothing at all.
+    # commit says nothing at all. `biolink` is the anchor only for the
+    # table's sake: `_release_findings` anchors each to the axis it checked.
     "release-is-branch": (
         "moderate", "biolink",
         "{claim} {label} {value}, a branch of {repo} rather than a release",
@@ -181,30 +191,38 @@ FINDINGS = {
 
 def resolve_release(value: str | None, refs: dict[str, Any] | None) -> str | None:
     """What a reported version is to its repository: "tag", "branch",
-    "commit" or "unresolved" — or None when there are no refs to ask.
+    "commit" or "unresolved" — or None when the refs cannot say.
 
     A tag wins over a branch of the same name (biolink-model has both a tag
     `v4.4.3` and a branch `4.4.3`), and the `v` prefix is ignored on either
     side, the way release tags are matched to versions everywhere here. A
     commit is a hash that is a prefix of some tag's or branch's commit, or
     of one `sync` looked up because nothing else carried it.
+
+    "branch" and "unresolved" are said only on the evidence for them. A list
+    `SyncedData.refs` gives as None was not fetched (a throttled call), and
+    the value may be in it — or, for a branch, also be a tag there — so with
+    either list missing only a tag is said. A hash is unresolved only when
+    GitHub answered its lookup this run with no such commit (`absent`): a
+    lookup throttled or never made is no answer.
     """
     if refs is None or not value or not value.strip():
         return None
     value = value.strip()
-    if any(same_version(tag, value) for tag in refs.get("tags", {})):
+    tags, heads = refs.get("tags"), refs.get("heads")
+    if any(same_version(tag, value) for tag in tags or {}):
         return "tag"
-    if value in refs.get("heads", {}):
+    if tags is None or heads is None:
+        return None
+    if value in heads:
         return "branch"
     if COMMIT_HASH.match(value):
         prefix = value.lower()
-        known = (
-            set(refs.get("tags", {}).values())
-            | set(refs.get("heads", {}).values())
-            | set(refs.get("commits", ()))
-        )
+        known = set(tags.values()) | set(heads.values()) | set(refs.get("commits", ()))
         if any(full.lower().startswith(prefix) for full in known):
             return "commit"
+        if prefix not in refs.get("absent", ()):
+            return None
     return "unresolved"
 
 
@@ -225,15 +243,21 @@ def _release_findings(
         key = {"branch": "release-is-branch", "unresolved": "release-unresolved"}.get(kind or "")
         if key:
             found.append(_finding(
-                key, claim=claim, label=DATA_AXES[axis], value=value, repo=repo,
+                key, about=axis, claim=claim, label=DATA_AXES[axis], value=value, repo=repo,
             ))
     return found
 
 
-def _finding(key: str, **fmt: Any) -> dict[str, Any]:
-    """One finding as the page receives it: key, severity, anchor and words."""
-    severity, about, text = FINDINGS[key]
-    return {"key": key, "severity": severity, "about": about, "text": text.format(**fmt)}
+def _finding(key: str, about: str | None = None, **fmt: Any) -> dict[str, Any]:
+    """One finding as the page receives it: key, severity, anchor and words.
+
+    `about` overrides the table's anchor, for a finding that can be about
+    any data axis."""
+    severity, anchor, words = FINDINGS[key]
+    return {
+        "key": key, "severity": severity, "about": about or anchor,
+        "text": words.format(**fmt),
+    }
 
 
 def _note(target: dict[str, Any], finding: dict[str, Any]) -> None:
@@ -275,17 +299,30 @@ NOT_SOFTWARE_VERSIONS = frozenset({
 # --- What one fetched document says ----------------------------------------
 
 def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
-    """The fields worth a column, out of an OpenAPI `info` block."""
+    """The fields worth a column, out of an OpenAPI `info` block.
+
+    Strings only, through `text`, because a version given as a number
+    (`1.5`) cannot be turned back into the string meant: `1.10` has already
+    been read as 1.1, and showing "1.1" names a release that was never made.
+    `_helm_facts` reads a chart's `appVersion` the same way, and
+    `SyncedData.openapi_outcome` says "numeric-version" so the empty cell
+    explains itself.
+
+    ponytail: so an unquoted numeric version shows no version at all;
+    reading the raw scalar out of the YAML would recover it. How many charts
+    this costs is in `AGENTS.md`, *A version it read as a number*.
+    """
     if not document:
         return {}
     info = _blocks(document, "info")
     translator = translator_info(document)
     trapi = _blocks(info, "x-trapi")
     return {
-        "version": info.get("version"),
-        "trapi": trapi.get("version"),
-        "biolink": translator.get("biolink-version"),
-        "component_type": translator.get("component"),
+        "version": text(info.get("version")),
+        "trapi": text(trapi.get("version")),
+        # Also read by `resolve_release`, which strips it as `same_version` does.
+        "biolink": text(translator.get("biolink-version")),
+        "component_type": text(translator.get("component")),
     }
 
 
@@ -409,7 +446,7 @@ def _status_facts(document: dict[str, Any] | None) -> dict[str, Any]:
         # is the same two joined, kept because it is a payload key.
         "babel": babel if isinstance(babel, str) and babel.strip() else None,
         "babel_url": _http_url(document.get("babel_version_url")),
-        "biolink_tag": biolink.get("tag") if isinstance(biolink.get("tag"), str) else None,
+        "biolink_tag": text(biolink.get("tag")),
         "biolink_url": _http_url(biolink.get("url")),
         "version": next(
             (
@@ -454,7 +491,7 @@ def _helm_facts(synced: SyncedData, charts: list[str]) -> dict[str, Any]:
             if isinstance(spec, dict) and spec.get("image") and spec.get("version")
         )
     first = synced.helm(charts[0], CHART_META_FILES["chart"]) or {}
-    return {"version": first.get("appVersion"), "images": tags}
+    return {"version": text(first.get("appVersion")), "images": tags}
 
 
 # --- Why a cell has no version ---------------------------------------------
@@ -561,6 +598,8 @@ def _missing_version_reason(
         return _reason("html-document")
     if document == "no-version":
         return _reason("no-version-in-document")
+    if document == "numeric-version":
+        return _reason("numeric-version-in-document")
     if http_status in DOCUMENT_ERROR_STATUSES:
         return _reason("http-error", code=http_status)
     if status_answered:
@@ -701,9 +740,9 @@ def build_cell(
         "status_message": status.get("message"),
         "recent_queries": status.get("recent_queries"),
         # What the OpenAPI fetch got back, as a word rather than as an absence:
-        # "version", "no-version", "not-json", or null where nothing was
-        # fetched at all. `version` above says what we found; this says what we
-        # were looking at when we did or did not find it.
+        # "version", "no-version", "numeric-version", "not-json", or null
+        # where nothing was fetched at all. `version` above says what we found;
+        # this says what we were looking at when we did or did not find it.
         "document": synced.openapi_outcome(component.id, env),
         # Null while there is a version to show, filled in below when there is
         # not. Always present, unlike `inferred`: an empty version cell is the

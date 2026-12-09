@@ -303,6 +303,7 @@
   const DOCUMENT_WORDS = {
     version: "has a version",
     "no-version": "document has no version",
+    "numeric-version": "version is a number, not text",
     "not-json": "serves HTML, not JSON",
   };
 

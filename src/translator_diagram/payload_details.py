@@ -292,6 +292,10 @@ def helm_detail(
     about what should be running and not evidence about what is. The dashboard
     exists to keep those apart, so this block does too.
 
+    Both are strings or nothing, as the overview cell reads `appVersion`
+    (`cells._helm_facts`): YAML reads an unquoted `1.10` as the float 1.1, so
+    `str` of it would show a release that was never made.
+
     Returns None for a falsy chart: with no chart there is nothing to describe,
     and an empty block would render as a panel saying nothing.
     """
@@ -303,8 +307,8 @@ def helm_detail(
     services, storage, hosts = _read_values(values, name)
     return {
         "chart": name,
-        "chart_version": _version(meta.get("version")),
-        "app_version": _version(meta.get("appVersion")),
+        "chart_version": text(meta.get("version")),
+        "app_version": text(meta.get("appVersion")),
         "description": text(meta.get("description")),
         "dependencies": _dependencies(meta.get("dependencies")),
         "services": services,
@@ -432,7 +436,7 @@ def _dependencies(value: Any) -> list[dict[str, str | None]]:
     return [
         {
             "name": text(entry.get("name")),
-            "version": _version(entry.get("version")),
+            "version": text(entry.get("version")),
             "repository": text(entry.get("repository")),
         }
         for entry in items(value)
@@ -462,11 +466,6 @@ def _quantity(value: Any) -> str | None:
     return None if quantity is None else str(quantity)
 
 
-def _version(value: Any) -> str | None:
-    """A version as written. Unquoted `1.0` parses as a float; `str` restores it."""
-    return _quantity(value)
-
-
 def _is_placeholder(value: Any) -> bool:
     """Whether a chart wrote a hole here rather than a value.
 
@@ -493,8 +492,12 @@ def same_version(a: str | None, b: str | None) -> bool:
     `1.5.2`. Anything cleverer — stripping suffixes, comparing as semver —
     would start claiming matches that are not there, and a wrong release-notes
     link is worse than none.
+
+    Anything but two non-blank strings is no match, rather than an error: the
+    versions come from other people's documents, and one that slipped past a
+    reader as a number would otherwise end the build at `.strip()`.
     """
-    if not a or not b:
+    if not (isinstance(a, str) and isinstance(b, str) and a.strip() and b.strip()):
         return False
     return a.strip().lower().removeprefix("v") == b.strip().lower().removeprefix("v")
 
