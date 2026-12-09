@@ -374,10 +374,19 @@ rendering, and says something that is not true.
   a cached release list because GitHub rate-limited the run would lose real
   information.
 - **A version it read as a number.** An OpenAPI `info.version` or a chart's
-  `appVersion` written unquoted (`1.5`) is read as a float, which ended the
-  build at the first `same_version`, and `1.10` is 1.1 by then, so the string
-  meant is gone. `cells._openapi_facts` and `_helm_facts` take strings only;
-  three charts in translator-devops write one today, none claimed.
+  `appVersion` written unquoted (`1.5`) arrives as a float, and `1.10` is
+  already 1.1, so the string meant is gone and `str` of it would name a
+  release that was never made. Every version reader takes strings only
+  (`cells._openapi_facts`, `_helm_facts`, `helm_detail`), the cell says
+  "API document's version is a number, not text" rather than "has no
+  version", and `same_version` answers no match for anything but two strings
+  rather than raising, so a reader that misses one cannot end the build.
+  Recovering the string would mean reading the raw scalar out of the YAML;
+  it is not done because no chart a component claims needs it. To check
+  that still holds after `uv run sync-components`, list the charts that
+  write one,
+  `grep -lE '^appVersion: *[0-9]+(\.[0-9]+)? *$' data/sync/helm/*/Chart.yaml`,
+  and look for each in `catalog/components/*.yaml` under `helm_chart`.
 - **A data release as a software version.** `/status` has no Translator-wide
   schema, so the version is the first `*_version` key — with `babel_version`,
   `biolink_version`, `biolink_model_version` and `trapi_version` excluded, or a

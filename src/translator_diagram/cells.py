@@ -61,6 +61,7 @@ CELL_REASONS = {
     "unreachable": "not answering",
     "html-document": "serves a web page, not an API document",
     "no-version-in-document": "API document has no version",
+    "numeric-version-in-document": "API document's version is a number, not text",
     "http-error": "API document answered HTTP {code}",
     "no-endpoint": "no version endpoint to read",
     "no-document": "no API document found",
@@ -111,15 +112,16 @@ NOT_SOFTWARE_VERSIONS = frozenset({
 def _openapi_facts(document: dict[str, Any] | None) -> dict[str, Any]:
     """The fields worth a column, out of an OpenAPI `info` block.
 
-    Strings only, through `text`. A version given as a JSON number (`1.5`)
-    would reach `same_version`, which strips it, and stop the build; and it
-    cannot be turned back into the string meant, since `1.10` has already
-    been read as 1.1. The same holds for a chart's `appVersion` in
-    `_helm_facts`.
+    Strings only, through `text`, because a version given as a number
+    (`1.5`) cannot be turned back into the string meant: `1.10` has already
+    been read as 1.1, and showing "1.1" names a release that was never made.
+    `_helm_facts` reads a chart's `appVersion` the same way, and
+    `SyncedData.openapi_outcome` says "numeric-version" so the empty cell
+    explains itself.
 
-    ponytail: so an unquoted numeric version shows no version at all. Three
-    charts in translator-devops write one today, none claimed by a component;
-    reading the raw scalar out of the YAML would recover them.
+    ponytail: so an unquoted numeric version shows no version at all;
+    reading the raw scalar out of the YAML would recover it. How many charts
+    this costs is in `AGENTS.md`, *A version it read as a number*.
     """
     if not document:
         return {}
@@ -386,6 +388,8 @@ def _missing_version_reason(
         return _reason("html-document")
     if document == "no-version":
         return _reason("no-version-in-document")
+    if document == "numeric-version":
+        return _reason("numeric-version-in-document")
     if http_status in DOCUMENT_ERROR_STATUSES:
         return _reason("http-error", code=http_status)
     if status_answered:
@@ -507,9 +511,9 @@ def build_cell(
         "status_message": status.get("message"),
         "recent_queries": status.get("recent_queries"),
         # What the OpenAPI fetch got back, as a word rather than as an absence:
-        # "version", "no-version", "not-json", or null where nothing was
-        # fetched at all. `version` above says what we found; this says what we
-        # were looking at when we did or did not find it.
+        # "version", "no-version", "numeric-version", "not-json", or null
+        # where nothing was fetched at all. `version` above says what we found;
+        # this says what we were looking at when we did or did not find it.
         "document": synced.openapi_outcome(component.id, env),
         # Null while there is a version to show, filled in below when there is
         # not. Always present, unlike `inferred`: an empty version cell is the

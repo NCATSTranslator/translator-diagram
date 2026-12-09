@@ -433,6 +433,14 @@ class TestCellReasons:
         assert cell["document"] == "no-version"
         assert cell["reason"] == "API document has no version"
 
+    def test_up_with_a_document_whose_version_is_a_number(self, tmp_path):
+        probes = (_Probes(tmp_path)
+                  .probe("ci", 200)
+                  .document("openapi", "ci", 200, {"info": {"version": 1.5}}))
+        cell = _cell(probes)
+        assert cell["document"] == "numeric-version"
+        assert cell["reason"] == "API document's version is a number, not text"
+
     def test_a_status_body_with_no_version_says_so_too(self, tmp_path):
         probes = (_Probes(tmp_path)
                   .probe("ci", 200)
@@ -724,9 +732,8 @@ class TestStatusFacts:
 
 
 class TestNumericVersions:
-    """A version given as a number is no version: it used to reach
-    `same_version`'s `.strip()` and stop the build, and `1.10` has already
-    been read as 1.1 by then, so it cannot be turned back into the string."""
+    """A version given as a number is no version, because `1.10` has already
+    been read as 1.1 and cannot be turned back into the string meant."""
 
     def _ci(self, tmp_path, document=None, chart=None):
         probes = _Probes(tmp_path).probe("ci", 200)
@@ -744,7 +751,7 @@ class TestNumericVersions:
 
     def test_an_openapi_version_given_as_a_number(self, tmp_path):
         cell = self._ci(tmp_path, {"info": {"version": 1.5, "x-trapi": {"version": 1.5}}})
-        assert (cell["version"], cell["trapi"], cell["document"]) == (None, None, "no-version")
+        assert (cell["version"], cell["trapi"], cell["document"]) == (None, None, "numeric-version")
 
     def test_a_chart_app_version_given_as_a_number(self, tmp_path):
         cell = self._ci(tmp_path, chart="appVersion: 1.5\n")

@@ -45,7 +45,7 @@ from .files import (
     smartapi_hits,
     smartapi_path,
 )
-from .payload_details import mapping, text
+from .payload_details import mapping, number, text
 
 
 def _read_json_list(path: Path) -> list[Any]:
@@ -151,8 +151,15 @@ class SyncedData:
         having asked.
 
         So: None where this run fetched nothing at that path, `"not-json"`
-        where a 200 was not a document, `"no-version"` where it was a document
-        with no `info.version`, and `"version"` where there is one to show.
+        where a 200 was not a document, `"numeric-version"` where its
+        `info.version` is a JSON number rather than a string, `"no-version"`
+        where it was a document with no `info.version`, and `"version"` where
+        there is one to show.
+
+        A number gets its own word because the cell, which reads strings only
+        (`cells._openapi_facts`), shows no version for it, and "has no version"
+        would send the reader to a document that plainly has one. The fix is
+        upstream: quote it.
         """
         fetch = self.statuses.get(endpoint_key("openapi", component_id, env))
         if not fetch or fetch.get("status") != 200 or fetch.get("error"):
@@ -162,11 +169,10 @@ class SyncedData:
         document = self._body("openapi", component_id, env)
         if not isinstance(document, dict):
             return "not-json"
-        info = document.get("info")
-        # Read as the cell reads it (`cells._openapi_facts`): a number is no
-        # version, or the outcome would say there was one the cell does not show.
-        version = text(info.get("version")) if isinstance(info, dict) else None
-        return "version" if version else "no-version"
+        version = mapping(document.get("info")).get("version")
+        if number(version) is not None:
+            return "numeric-version"
+        return "version" if text(version) else "no-version"
 
     def _endpoint_body(
         self, kind: str, component_id: str, env: str
