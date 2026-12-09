@@ -581,7 +581,11 @@ def _plan_derived_probes(
         )
         for env, candidate in derive_deployments(known).items():
             stale = rejected_before.get(component.id, {}).get(env)
-            if _still_fresh(stale, max_age) and stale.get("url") == candidate.url:
+            if (
+                _still_fresh(stale, max_age)
+                and stale.get("url") == candidate.url
+                and not _predates_infores(stale)
+            ):
                 # Most candidates are hostnames that do not resolve, and there
                 # are nine of those for every one that does. Re-probing them
                 # every run buys nothing: carry the answer forward until it is
@@ -590,6 +594,21 @@ def _plan_derived_probes(
                 continue
             pending.append((component, env, candidate))
     return pending, rejected
+
+
+def _predates_infores(rejection: dict[str, Any]) -> bool:
+    """A document that answered, rejected before the verdict recorded its infores.
+
+    Without `infores` the page cannot tell a host serving another component
+    from one serving a document that names nobody, and reads it as the weaker
+    "unconfirmed". One more request settles it, so it is re-probed rather than
+    carried forward until it goes stale.
+    """
+    return (
+        rejection.get("checked") == "document"
+        and rejection.get("status") == 200
+        and "infores" not in rejection
+    )
 
 
 def _root_probed_candidates(

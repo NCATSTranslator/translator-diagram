@@ -346,7 +346,8 @@ def _rejection_reason(verdict: dict[str, Any]) -> str:
     inventing the finding rather than making it. That one is worth a person
     looking at: a live host under the conventional name and nothing in this
     repository able to confirm it. A rejection recorded before the verdict
-    carried `infores` reads as the weaker one until it is re-probed.
+    carried `infores` reads as the weaker one; the next sync re-probes it
+    (`sync._predates_infores`).
 
     Anything else was asked and did not settle it.
     """

@@ -1007,6 +1007,17 @@ class TestNegativeCaching:
         assert rejected["ci"]["infores"] == "infores:other"
         assert "infores" in rejected["test"] and rejected["test"]["infores"] is None
 
+    def test_a_rejection_that_predates_infores_is_reprobed(self, tmp_path):
+        # Fresh, but it cannot say whether the host named another component.
+        _Probes(tmp_path).rejected(
+            "test", "https://svc.test.transltr.io/", checked_at=now(),
+            status=200, error=None, checked="document",
+        )
+        fetcher = FakeFetcher({SMARTAPI_QUERY: (200, self._smartapi(
+            [{"url": "https://svc.ci.transltr.io/", "x-maturity": "staging"}]))})
+        sync([self._component()], tmp_path, fetcher=fetcher, max_age=9999)
+        assert [u for u in fetcher.urls if "svc.test.transltr.io" in u]
+
     def test_an_unreadable_derived_file_does_not_stop_the_run(self, tmp_path):
         derived_path(tmp_path).write_text("{not json")
         fetcher = FakeFetcher({SMARTAPI_QUERY: (200, self._smartapi([]))})
