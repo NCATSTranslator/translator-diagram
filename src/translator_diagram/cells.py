@@ -111,9 +111,10 @@ def _reason(key: str, **fmt: Any) -> dict[str, Any]:
 
 # Things a reader should know about a deployment or a component that are not
 # its version and not why it has none: inconsistencies between two sources
-# that each claim to describe it. Each used to be shown its own way, as a
-# caption in the cell, a line in the expansion or a section of the Component
-# view, so a reader had to know where to look. Now each is one entry here.
+# that each claim to describe it. They are one table, drawn one way
+# everywhere, so a reader looks in one place for all of them rather than
+# having to know which caption, expansion line or Component view section
+# holds which.
 #
 # Three fields per key. The severity is one of SEVERITIES, which the page
 # draws as three shapes (not three colours: a reader who cannot tell red

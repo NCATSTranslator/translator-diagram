@@ -189,8 +189,8 @@
      and the host's are the dot itself, so a reader scanning the column for
      a ✕ lands on the thing that is wrong rather than on the cell. Each
      pill's border says how that one fact stands (its status), and the cell's
-     tint says how the cell does; a down cell no longer reddens a version it
-     read from the registry. */
+     tint says how the cell does, so a down cell does not redden a version
+     it read from the registry. */
   function envCell(row, env) {
     if (!cells(row)[env]) return `<td class="env absent">${DASH()}</td>`;
     const m = TD.cell(row, env);
