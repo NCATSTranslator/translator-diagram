@@ -411,9 +411,16 @@ class TestHelmDetail:
         assert detail["app_version"] == "1.5.2_2025sep1"
         assert "version" not in detail
 
-    def test_an_unquoted_app_version_survives_yaml_reading_it_as_a_number(self):
-        detail = helm_detail("shepherd", {"appVersion": 1.0}, {}, None)
-        assert detail["app_version"] == "1.0"
+    def test_a_version_yaml_read_as_a_number_is_not_shown(self):
+        # `appVersion: 1.10` arrives as 1.1; showing "1.1" names a release
+        # that does not exist, and the overview cell shows nothing for it.
+        detail = helm_detail(
+            "shepherd",
+            {"version": 0.5, "appVersion": 1.1, "dependencies": [{"name": "redis", "version": 17.3}]},
+            {}, None,
+        )
+        assert (detail["chart_version"], detail["app_version"]) == (None, None)
+        assert detail["dependencies"][0]["version"] is None
 
     def test_the_directory_name_stands_in_for_a_chart_with_no_name(self):
         assert helm_detail("shepherd", {}, {}, None)["chart"] == "shepherd"
