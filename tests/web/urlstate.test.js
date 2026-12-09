@@ -25,7 +25,7 @@ test("an empty query gives every default", () => {
   const state = TD.url.parse("");
   assert.deepEqual(state, {
     view: "overview", q: "", owner: [], versions: "all", sort: "", dir: "asc",
-    expand: [], sel: "", edges: [],
+    expand: [], sel: "", edges: [], releases: "",
   });
 });
 
@@ -48,7 +48,7 @@ test("every field round-trips", () => {
     dir: "desc",
     expand: ["arax", "ars"],
     sel: "arax",
-    edges: ["calls", "catalog"],
+    edges: ["calls", "catalog"], releases: "open",
   };
   assert.deepEqual(TD.url.parse(TD.url.serialize(state)), state);
 });
@@ -158,4 +158,13 @@ test("only http and https URLs become links", () => {
   assert.equal(TD.fmt.href("javascript:alert(1)"), "");
   assert.equal(TD.fmt.href(" JavaScript:alert(1)"), "");
   assert.equal(TD.fmt.href("not a url"), "");
+});
+
+test("the releases table's open state round-trips, and only as open", () => {
+  assert.equal(TD.url.parse("releases=open").releases, "open");
+  assert.equal(TD.url.parse("releases=closed").releases, "");
+  assert.equal(TD.url.serialize({ ...defaults(), releases: "open" }), "releases=open");
+  // With two releases ticked: the link a Copy link click writes.
+  const state = { ...defaults(), q: "biolink:4.1.6 biolink:4.2.0", releases: "open" };
+  assert.deepEqual(TD.url.parse(TD.url.serialize(state)), state);
 });

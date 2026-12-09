@@ -240,6 +240,139 @@ code {
 }
 .order #unsort:hover { color: var(--text); }
 
+/* --- The data releases summary -------------------------------------------- */
+
+/* A native <details> under the filters: one line, never more, that opens
+   into a table with a row per release and a column per environment. The
+   Overview's, like the filters: the map and the Component view have their
+   own ways of saying where a thing is. */
+.axes {
+  padding: var(--sp-1) 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+/* Named views, the way component.css hides the filters, so the page shows
+   the summary while no view is set rather than hiding it. */
+html[data-view="map"] .axes,
+html[data-view="component"] .axes { display: none; }
+.axes > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.axes > summary::-webkit-details-marker { display: none; }
+.axes > summary::before { content: "▸"; flex: none; font-size: var(--fs-micro); }
+.axes[open] > summary::before { content: "▾"; }
+.axsum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.axsum b { font-weight: 600; color: var(--text); }
+/* The table is the page's width with the environments in equal columns, so
+   a bar's length is how far a release has got. It was as narrow as its
+   counts, which left the row of numbers with nothing to line up against.
+   Open, it takes at most half the window and scrolls inside itself, and it
+   gives way before the table below does: .page clips what does not fit, so
+   with `flex: none` a 700px-tall window lost the table's last 57px, and the
+   rows there could not be scrolled to. */
+.axes[open] { flex: 0 1 auto; min-height: 5rem; max-height: 50vh; overflow-y: auto; }
+/* The table's 240px floor (.tablewrap) is inside the view, whose own floor
+   is 0, so the view is what would be squeezed; holding it at the same
+   floor is what makes the summary the one that shrinks. */
+.axes[open] ~ #view-overview { min-height: 240px; }
+table.axt {
+  width: 100%;
+  margin: var(--sp-2) 0 var(--sp-1);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-meta);
+}
+table.axt col.axc-rel { width: 9.5rem; }
+table.axt col.axc-pick { width: 3.5rem; }
+table.axt th,
+table.axt td { padding: 3px 0; text-align: left; font-weight: 400; vertical-align: middle; }
+table.axt thead th {
+  padding: 2px 12px;
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  border-bottom: 1px solid var(--hairline-strong);
+}
+table.axt thead th:first-child { padding-left: 0; }
+table.axt thead th:last-child,
+table.axt td.axpick { padding-left: 0; padding-right: 0; text-align: center; }
+table.axt tr.axband th {
+  padding-top: var(--sp-2);
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+}
+table.axt tr[data-release] { border-top: 1px solid var(--hairline); }
+/* A release the search is on: its Filter box is ticked. */
+table.axt tr.on { background: var(--raised); }
+table.axt tr.on .v { border-color: var(--accent); }
+table.axt td.axpick input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+/* One row of the table's body: a grid with a column per environment, a bar
+   per stretch of environments, and a hairline at each column's left edge so
+   a bar's ends can be read against the header. */
+.axgrid {
+  display: grid;
+  grid-template-columns: repeat(var(--envs), minmax(0, 1fr));
+  gap: 3px 0;
+  background-image: linear-gradient(to right, var(--hairline) 1px, transparent 1px);
+  background-size: calc(100% / var(--envs)) 100%;
+}
+.axbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 12px;
+  min-width: 0;
+  min-height: 22px;
+  margin: 0 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-control);
+  /* Over the page's colour, so the column hairlines stop at a bar's edge. */
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--page);
+  color: var(--text);
+}
+/* Declared and not loaded: the dashed border a copied version has. */
+.axbar.declared { border-style: dashed; border-color: var(--muted); background: var(--page); }
+.axbar .axn { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+.axchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.axchip:hover span,
+.axchip:focus-visible span { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+/* The same components either side of an environment they are not in. */
+.axlink { align-self: center; margin: 0 -4px; border-top: 1px dotted var(--muted); }
+.axkey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: var(--sp-1) 0;
+  font-size: var(--fs-micro);
+}
+.axkey .axbar { width: 22px; min-height: 10px; margin: 0; padding: 0; }
+.axkey .axbar ~ .axbar,
+.axkey .axbar ~ span:last-child { margin-left: var(--sp-3); }
+
 /* --- Views ---------------------------------------------------------------- */
 
 .view { display: none; }

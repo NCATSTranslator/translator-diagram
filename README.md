@@ -219,11 +219,20 @@ A single self-contained HTML page with three views over the same payload:
   data it has loaded: the Babel release and the Biolink Model version, and
   the Translator Graph release once anything reports one. Each is compared
   across the row like the version, so a release moving dev → ci → test →
-  prod is read off that line. A glyph beside a version, a data pill or a
-  component's name marks a *finding* — something two sources disagree
-  about, in three severities (✕ ▲ ◆); a pill's border and the online
-  light's colour (green, amber, red) say how that one fact stands. Hover
-  for the words, click for the component's full list.
+  prod is read off that line, and off the one-line summary under the
+  filters, which opens into a table of every release seen on each axis, with
+  the components on it drawn as bars across the environments they are on it
+  in: three names in one bar from test to prod moved together. A bar is solid
+  where the deployment says it loaded the release and dashed where it only
+  declares it; a name opens that component, and hovering it says what runs
+  there. Ticking a row's Filter box lists its components in the table by
+  searching for `babel:2025sep1` or the like, which matches that one release
+  exactly, and ticking several puts them side by side
+  (`biolink:4.1.6 biolink:4.2.0`). A glyph beside a version, a data pill or a component's
+  name marks a *finding* — something two sources disagree about, in three
+  severities (✕ ▲ ◆); a pill's border and the online light's colour (green,
+  amber, red) say how that one fact stands. Hover for the words, click for the
+  component's full list.
 - **Map** — an interactive SVG diagram of which component connects to what,
   laid out in the same stages, with pan/zoom, hover highlighting and SVG/PNG
   export.

@@ -107,11 +107,20 @@
   function visibleRows() {
     const s = state();
     const needle = (s.q || "").trim().toLowerCase();
+    // `babel:2025sep1`, as a releases-summary Filter box writes it, is the
+    // rows that summary drew, not a text search: the text would also find
+    // 2025sep10, or a component whose own version happens to match. Several
+    // releases are the rows on any of them.
+    const releases = TD.summary.releaseQuery(s.q, TD.DATA.data_axes);
+    const matches = releases
+      ? (row) => releases.some((release) =>
+        TD.ENVS.some((env) => TD.summary.releaseOn(row, env, release.axis) === release.version))
+      : (row) => !needle || haystack(row).includes(needle);
     const owners = s.owner || [];
     return (TD.DATA.rows || [])
       .filter((row) => !owners.length || owners.indexOf(row.owner) >= 0)
       .filter((SHOW_VIEWS[s.versions] || SHOW_VIEWS[DEFAULT_VIEW]).test)
-      .filter((row) => !needle || haystack(row).includes(needle));
+      .filter(matches);
   }
 
   /* --- Cells --------------------------------------------------------------- */
@@ -431,6 +440,69 @@
       class="band-count">${esc(count)}</span>${description}</span></td></tr>`;
   }
 
+  /* --- The data releases summary --------------------------------------------- */
+
+  /* Every release seen on each data axis and where it is, as one line that
+     opens into a table: the line says "Babel: 2026jul22 (dev), 2025sep1
+     (ci, test, prod)" and the table has a row per release and a column per
+     environment, with the components on the release drawn as bars across
+     the environments they are on it in (TD.summary.lanes): one bar from test
+     to prod holding three names says those three moved together. A bar is
+     solid where the deployment loaded the release and dashed where it only
+     declares it, and each name opens that component. The Filter box at the
+     end of a row searches for the release as `<axis>:<release>`, which
+     lists exactly the components drawn; several boxes are several releases.
+     Takes the model from TD.summary.axes and the environments, so a test
+     can drive it without a document. */
+  function axisChip(id, axis, version) {
+    const row = rowById(id) || { id, name: id };
+    return `<button type="button" class="axchip" data-open="${esc(id)}" data-tip="onrelease" data-id="${
+      esc(id)}" data-axis="${esc(axis)}" data-version="${esc(version)}">${
+      row.owner ? TD.owner.coin(row.owner) : ""}<span>${esc(row.name || id)}</span></button>`;
+  }
+
+  function axisLanesHtml(a, v, envs) {
+    const bars = v.lanes.map((lane, index) => lane.map((group) => {
+      const chips = group.ids.map((id) => axisChip(id, a.axis, v.version)).join("");
+      const count = group.ids.length > 1 ? `<b class="axn">${group.ids.length}</b>` : "";
+      // Between two bars of one group, a rule across the gap: the same
+      // components, not there in between.
+      const links = group.runs.slice(1).map((run, i) => {
+        const before = group.runs[i];
+        const from = before.start + before.span;
+        return run.start > from
+          ? `<i class="axlink" style="grid-row:${index + 1};grid-column:${from + 1}/${run.start + 1}"></i>` : "";
+      }).join("");
+      return group.runs.map((run) => {
+        const where = envs.slice(run.start, run.start + run.span).join(", ");
+        return `<span class="axbar${run.loaded ? "" : " declared"}" style="grid-row:${index + 1};grid-column:${
+          run.start + 1}/span ${run.span}" role="group" aria-label="${esc(where)}, ${
+          run.loaded ? "loaded" : "declared"}">${count}${chips}</span>`;
+      }).join("") + links;
+    }).join("")).join("");
+    return `<div class="axgrid" style="--envs:${envs.length}">${bars}</div>`;
+  }
+
+  function axesHtml(strip, envs) {
+    if (!strip.length) return "";
+    const line = strip.map((a) => `<b>${esc(a.label)}</b>: ${a.versions.map((v) =>
+      `${esc(v.version)} (${v.envs.map((e) => esc(e.env)).join(", ")})`).join(", ")}`).join(" · ");
+    const head = `<tr><th>Release</th>${envs.map((env) => `<th>${esc(env)}</th>`).join("")}<th>Filter</th></tr>`;
+    const cols = `<colgroup><col class="axc-rel">${envs.map(() => "<col>").join("")}<col class="axc-pick"></colgroup>`;
+    const rows = strip.map((a) =>
+      `<tr class="axband"><th colspan="${envs.length + 2}">${esc(a.label)}</th></tr>` + a.versions.map((v) => {
+        const term = TD.summary.releaseTerm(a.axis, v.version);
+        return `<tr data-release="${esc(term)}"><th scope="row"><span class="v data"><span class="ax">${
+          esc(a.label)}</span> ${esc(v.version)}</span></th><td class="axlanes" colspan="${envs.length}">${
+          axisLanesHtml(a, v, envs)}</td><td class="axpick"><input type="checkbox" value="${
+          esc(term)}" aria-label="Filter the table to components on ${
+          esc(a.label)} ${esc(v.version)}"></td></tr>`;
+      }).join("")).join("");
+    return `<details class="axes"><summary><span class="axsum">${line}</span></summary>
+      <table class="axt">${cols}<thead>${head}</thead><tbody>${rows}</tbody></table>
+      <p class="axkey"><span class="axbar"></span>loaded, by its /status page<span class="axbar declared"></span>declared only, by its API document or the registry<span>A name opens the component; Filter lists the components on the ticked releases.</span></p></details>`;
+  }
+
   /* --- Row expansion --------------------------------------------------------- */
 
   /* The expansion is not a panel under the row: it is more rows of the same
@@ -682,6 +754,26 @@
       if (!fact) return "";
       return `<div><b>${esc(fact.label)}</b></div><div class="note">${esc(fact.about)}</div>`;
     }
+    if (kind === "onrelease") {
+      // A name in the releases summary: for each environment this component
+      // is on that release in, the software running there and where the
+      // release was read from, which is usually why two components differ.
+      const row = rowById(target.dataset.id);
+      if (!row) return "";
+      const { axis, version } = target.dataset;
+      const lines = TD.ENVS.map((env) => {
+        const cell = TD.cell(row, env);
+        const on = cell.deployed && cell.data.find((d) => d.axis === axis && d.version === version);
+        if (!on) return "";
+        const released = cell.facts.find((f) => f.label === "Released");
+        const runs = cell.version ? `runs ${cell.version}${released ? `, released ${released.value}` : ""}` : "no version reported";
+        const source = on.source
+          ? `${on.source === "status" ? "loaded" : "declared"}, from ${TD.fmt.sourceLabel(on.source)}` : "";
+        return `<dt>${esc(env)}</dt><dd>${esc(runs)}${source ? `<div class="note">${esc(source)}</div>` : ""}</dd>`;
+      }).join("");
+      const label = (TD.DATA.data_axes || {})[axis] || axis;
+      return `<div class="title">${esc(row.name || row.id)} · ${esc(label)} ${esc(version)}</div><dl>${lines}</dl>`;
+    }
     if (kind === "rel") {
       const row = rowById(target.dataset.id);
       if (!row) return "";
@@ -887,6 +979,7 @@
   table.cellState = cellState;
   table.envCell = envCell;
   table.bodyHtml = bodyHtml;
+  table.axesHtml = axesHtml;
   table.detailRowsHtml = detailRowsHtml;
   // The Component view's environment matrix shows the same tooltips.
   table.tipHtml = tipHtml;
