@@ -467,6 +467,14 @@ are one repository). Three things follow from that and look odd alone:
   values are declarations, and a declared 4.1.6 beside a loaded 4.4.3 is
   two kinds of claim.
 
+Each axis's band carries, under every environment, a thin bar cut into a
+piece per release there (`TD.summary.split`): one piece is an environment
+that agrees. The pieces are one ink and not a colour per release, because
+seven hues beside the owners' coins would be a second colour code on a page
+whose only saturated colour is the coin. Which release a piece is comes from
+its order, its tooltip, and the Filter boxes, which ink the ticked releases'
+pieces.
+
 Open, the table takes at most half the window, scrolls inside itself, and
 shrinks before the table below it does. `.page` clips whatever does not fit,
 so a summary that kept its height in a 700px-tall window cut off the main

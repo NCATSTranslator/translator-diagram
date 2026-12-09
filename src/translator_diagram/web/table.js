@@ -483,6 +483,25 @@
     return `<div class="axgrid" style="--envs:${envs.length}">${bars}</div>`;
   }
 
+  /* Under each environment's heading, one thin bar cut into a piece per
+     release there, each as wide as its share of the components: a single
+     piece is an environment that agrees. The pieces are one ink, not a
+     colour per release: seven hues beside the owners' coins would be a
+     second colour code, and which release a piece is comes from its order
+     (the rows', left to right), the tooltip, and the Filter box, which
+     inks the ticked releases' pieces. */
+  function axisSplitHtml(a, envs) {
+    const bars = TD.summary.split(a, envs).map((share, index) => {
+      if (!share.total) return "";
+      const said = share.parts.map((part) => `${part.version}: ${part.n}`).join(", ");
+      return `<span class="axsplit" style="grid-column:${index + 1}" role="img" tabindex="0" data-tip="split" data-axis="${
+        esc(a.axis)}" data-env="${esc(share.env)}" aria-label="${esc(share.env)}, ${esc(said)}">${
+        share.parts.map((part) => `<i style="flex-grow:${part.n}" data-release="${
+          esc(TD.summary.releaseTerm(a.axis, part.version))}"></i>`).join("")}<b>${share.total}</b></span>`;
+    }).join("");
+    return `<div class="axgrid" style="--envs:${envs.length}">${bars}</div>`;
+  }
+
   function axesHtml(strip, envs) {
     if (!strip.length) return "";
     const line = strip.map((a) => `<b>${esc(a.label)}</b>: ${a.versions.map((v) =>
@@ -490,7 +509,7 @@
     const head = `<tr><th>Release</th>${envs.map((env) => `<th>${esc(env)}</th>`).join("")}<th>Filter</th></tr>`;
     const cols = `<colgroup><col class="axc-rel">${envs.map(() => "<col>").join("")}<col class="axc-pick"></colgroup>`;
     const rows = strip.map((a) =>
-      `<tr class="axband"><th colspan="${envs.length + 2}">${esc(a.label)}</th></tr>` + a.versions.map((v) => {
+      `<tr class="axband"><th>${esc(a.label)}</th><td colspan="${envs.length}">${axisSplitHtml(a, envs)}</td><td></td></tr>` + a.versions.map((v) => {
         const term = TD.summary.releaseTerm(a.axis, v.version);
         return `<tr data-release="${esc(term)}"><th scope="row"><span class="v data"><span class="ax">${
           esc(a.label)}</span> ${esc(v.version)}</span></th><td class="axlanes" colspan="${envs.length}">${
@@ -753,6 +772,17 @@
         .map((env) => TD.cell(row, env).facts.find((f) => f.label === label)).find(Boolean);
       if (!fact) return "";
       return `<div><b>${esc(fact.label)}</b></div><div class="note">${esc(fact.about)}</div>`;
+    }
+    if (kind === "split") {
+      // One environment's bar in the releases summary: the releases there
+      // and how many components are on each.
+      const { axis, env } = target.dataset;
+      const a = TD.summary.axes(TD.DATA).find((entry) => entry.axis === axis);
+      const share = a && TD.summary.split(a, TD.ENVS).find((entry) => entry.env === env);
+      if (!share) return "";
+      return `<div class="title">${esc(a.label)} · ${esc(env)}</div><dl>${
+        share.parts.map((part) => `<dt>${esc(part.version)}</dt><dd>${
+          esc(TD.fmt.plural(part.n, "component"))}</dd>`).join("")}</dl>`;
     }
     if (kind === "onrelease") {
       // A name in the releases summary: for each environment this component

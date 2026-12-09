@@ -371,6 +371,9 @@
       box.checked = terms.includes(box.value);
       box.closest("tr").classList.toggle("on", box.checked);
     }
+    for (const piece of document.querySelectorAll(".axsplit i")) {
+      piece.classList.toggle("on", terms.includes(piece.dataset.release));
+    }
     const axes = document.querySelector(".axes");
     if (axes) axes.open = TD.state.releases === "open";
   }
