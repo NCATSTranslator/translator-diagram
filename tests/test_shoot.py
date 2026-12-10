@@ -47,6 +47,26 @@ def test_measure_keeps_the_flags_it_uses(shoot):
     assert args.width == [1200]
 
 
+def test_open_rows_are_a_way_to_measure_not_to_shoot(shoot, capsys):
+    """A screenshot of open rows is a `--path`; `--open` without `--measure`
+    would be silently ignored, so it is refused."""
+    assert shoot.parse_args(["--measure", "--open", "third"]).open == "third"
+    assert shoot.parse_args(["--measure"]).open is None
+    with pytest.raises(SystemExit) as raised:
+        shoot.parse_args(["--open", "every"])
+    assert raised.value.code == 2
+    assert "--open is for --measure" in capsys.readouterr().err
+
+
+def test_the_measured_page_is_the_plain_overview_unless_rows_are_opened(shoot):
+    ids = ["a", "b", "c", "d", "e", "f", "g"]
+    assert shoot.open_query(ids, None) == "?"
+    assert shoot.open_query(ids, "every") == "?expand=a,b,c,d,e,f,g"
+    # Every third, from the first: a mix of open and collapsed rows is where
+    # an open row's wider cell sets a column's width for the rows around it.
+    assert shoot.open_query(ids, "third") == "?expand=a,d,g"
+
+
 @pytest.mark.parametrize("path", ["view=map", "/index.html", ""])
 def test_a_path_must_be_a_query(shoot, path, capsys):
     """Without the `?` it is appended to `index.html` and asks for a 404."""

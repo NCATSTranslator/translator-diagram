@@ -60,6 +60,14 @@ over than `KNOWN_OVERFLOW_MAX`; an overflow anywhere else fails. It takes no
 `--path`, `--theme`, `--full`, `--hover`, `--click` or `--out`, and refuses
 them rather than measuring something other than what they ask for.
 
+`--measure --open every` and `--open third` run the same sweep with every row
+open, or every third one. An open row widens the Repository and SmartAPI
+columns, and a column that fits the collapsed table has overflowed that way
+(the Helm chart column did, at two breakpoints). The verdicts are the
+collapsed table's, `KNOWN_OVERFLOW` included, so an overflow that only an open
+row causes fails: compare the run with one over a build of `main` to tell a
+new overflow from one that was already there.
+
 A build older than the page's source gets a one-line warning on stderr, and the
 run carries on: an old build may be what you meant to shoot.
 
@@ -213,6 +221,20 @@ def row_ids(build_dir: Path) -> list[str]:
                       "run `uv run build-dashboard` first.") from None
 
 
+def open_query(ids: list[str], which: str | None) -> str:
+    """The Overview's query for `--measure`: plain, or with rows open.
+
+    `every` opens each row and `third` every third one, starting with the
+    first. Both matter: all open is the widest every column gets at once,
+    and a mix is where an open row's wider cell sets a column's width for
+    the collapsed rows around it.
+    """
+    if which is None:
+        return "?"
+    chosen = ids if which == "every" else ids[::3]
+    return "?expand=" + ",".join(chosen)
+
+
 def frozen_now(build_dir: Path) -> datetime:
     """The moment the page is told it is: when this build's data was synced.
 
@@ -343,12 +365,12 @@ def shoot(page, base: str, path: str, width: int, args: argparse.Namespace, targ
     print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
 
 
-def measure(page, base: str, widths: list[int]) -> bool:
+def measure(page, base: str, widths: list[int], query: str = "?") -> bool:
     """Print the table's overflow per width; True if any of it fails."""
     failed = False
     for width in widths:
         page.set_viewport_size({"width": width, "height": MEASURE_HEIGHT})
-        arrive(page, base + "?")
+        arrive(page, base + query)
         page.add_style_tag(content=SCROLLBAR_CSS)
         page.evaluate(SETTLE)
         size = page.evaluate(
@@ -387,7 +409,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="click the first visible match before each shot (opens a row, a tab)")
     parser.add_argument("--measure", action="store_true",
                         help="report the table's scroll width per width, and take no PNGs")
+    parser.add_argument("--open", choices=("every", "third"),
+                        help="with --measure, measure with every row open, or every third one")
     args = parser.parse_args(argv)
+
+    if args.open and not args.measure:
+        parser.error("--open is for --measure; to shoot open rows, use --path '?expand=<id>,<id>'")
 
     if args.measure:
         given = [flag for flag, value in (("--path", args.path), ("--theme", args.theme), ("--full", args.full),
@@ -439,7 +466,8 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if args.measure:
                     context = new_context(browser, now)
-                    overflowed = measure(context.new_page(), base, widths)
+                    query = open_query(row_ids(args.build_dir) if args.open else [], args.open)
+                    overflowed = measure(context.new_page(), base, widths, query)
                     context.close()
                 for theme in ([] if args.measure else themes):
                     context = new_context(browser, now, color_scheme=theme)

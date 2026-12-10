@@ -287,8 +287,9 @@ other breakpoints first:
   and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
   with every third row open.
 
-Measure a new column with rows open as well as collapsed: `?expand=` with
-every id, and with every third one. `no-helm` still filters at any width. Its
+Measure a new column with rows open as well as collapsed: `tools/shoot.py
+--measure --open every`, and `--open third` for every third one. `no-helm`
+still filters at any width. Its
 `not known` is the muted `why` style, with no dot or warning colour: it is
 something the page has not been told, not a fault.
 
