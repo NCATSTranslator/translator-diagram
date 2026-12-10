@@ -44,6 +44,9 @@ ALLOWED = {
     # may not import each other.
     "charts": {"components"},
     "deployments": {"components", "payload_details"},
+    # What translator-deployments records about each app. At the layer of
+    # charts, and for the same reason: sync and the build both ask it.
+    "deployment_records": {"payload_details"},
     # The transport under sync: one URL into one file. It knows HTTP and the
     # cache's file shapes, and nothing about what a component is.
     "fetch": {"files"},
