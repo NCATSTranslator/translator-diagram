@@ -92,7 +92,8 @@
     if (text === undefined) {
       text = [
         row.id, row.name, row.owner, row.infores, row.summary,
-        row.helm_chart, (row.last_updated || {}).date, ...(row.otel_services || []),
+        row.helm_chart, ...(row.deployment_apps || []),
+        (row.last_updated || {}).date, ...(row.otel_services || []),
         ...(row.releases || []).map((release) => release.tag),
         ...TD.ENVS.map((env) => (cells(row)[env] || {}).version),
         ...TD.ENVS.map((env) => (cells(row)[env] || {}).data_release),
@@ -251,12 +252,18 @@
 
      drop-lg, the first column to go: at drop-sm or drop-md it overflowed the
      window once rows were open (web/AGENTS.md has the measurements). The
-     `no-helm` view still works where the column is hidden. */
+     `no-helm` view still works where the column is hidden.
+
+     A component that also has a record in translator-deployments gets a
+     second line under the word, linked to the record. It is shorter than
+     "translator-devops", so the column is no wider for it. */
   function helmCell(row) {
     const status = TD.helm.status(row);
     // `why` on a word that is not a link, as the SmartAPI column does.
     const word = link(status.href, esc(status.word), status.href ? "" : "why");
-    return `<td class="helm drop-lg" data-tip="helm" data-id="${esc(row.id)}">${word}</td>`;
+    const second = status.second
+      ? `<span class="l2">${link(status.second.href, esc(status.second.word))}</span>` : "";
+    return `<td class="helm drop-lg" data-tip="helm" data-id="${esc(row.id)}">${word}${second}</td>`;
   }
 
   /* The name on the first line and, under it, the summary; the id joins the
@@ -677,10 +684,22 @@
       const row = rowById(target.dataset.id);
       if (!row) return "";
       const status = TD.helm.status(row);
-      return `<div class="title">Helm chart · ${esc(status.group)}</div>${
+      const record = status.record;
+      const pairs = [
         status.names.length
-          ? `<dl><dt>${status.names.length > 1 ? "charts" : "chart"}</dt><dd>${
-            esc(status.names.join(", "))}</dd></dl>` : ""}<div class="note">${esc(status.note)}</div>`;
+          ? `<dt>${status.names.length > 1 ? "charts" : "chart"}</dt><dd>${
+            esc(status.names.join(", "))}</dd>` : "",
+        record
+          ? `<dt>${record.apps.length > 1 ? "apps" : "app"}</dt><dd>${
+            esc(record.apps.join(", "))}</dd>` : "",
+      ].join("");
+      // The record's own note only as a second one: on a `deployments` row
+      // it is already the row's note.
+      const notes = [status.note, status.second ? status.second.note : "",
+        record ? record.unreadNote : ""].filter(Boolean);
+      return `<div class="title">Helm chart · ${esc(status.group)}</div>${
+        pairs ? `<dl>${pairs}</dl>` : ""}${
+        notes.map((text) => `<div class="note">${esc(text)}</div>`).join("")}`;
     }
     if (kind === "env") {
       const row = rowById(target.dataset.id);

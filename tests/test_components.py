@@ -72,6 +72,23 @@ class TestParsing:
         assert not _parse().helm_chart_none
         assert not _parse(identifiers={"helm_chart": "x"}).helm_chart_none
 
+    def test_deployment_apps_normalises_a_string_a_list_and_nothing(self):
+        one = _parse(identifiers={"deployment_app": "gandalf"})
+        assert one.deployment_apps == ["gandalf"]
+        two = _parse(identifiers={"deployment_app": ["web", " loader ", "web"]})
+        assert two.deployment_apps == ["web", "loader"]
+        assert _parse().deployment_apps == []
+        # A hand-built file can hold anything; a shape nobody expected is no
+        # apps rather than an error.
+        for odd in (None, 3, {"a": "b"}, [None, 3, "", "  "]):
+            assert _parse(identifiers={"deployment_app": odd}).deployment_apps == []
+
+    def test_recording_an_app_does_not_touch_the_charts(self):
+        # The two keys sit side by side while translator-devops is still what
+        # ITRB deploys from.
+        both = _parse(identifiers={"helm_chart": "gandalf", "deployment_app": "gandalf"})
+        assert both.helm_charts == ["gandalf"] and both.deployment_apps == ["gandalf"]
+
     def test_kind_is_read_as_written(self):
         assert _parse(kind="library").kind == "library"
         assert _parse().kind is None

@@ -104,6 +104,27 @@ class TestPayload:
         )
         assert payload["unclaimed_charts"] == []
 
+    def test_an_app_no_component_records_changes_nothing_in_the_payload(self, tmp_path):
+        # translator-deployments' listing, and the app.yaml of an app nobody
+        # records, are for the sync summary. Nothing built from them may
+        # reach the payload: a new directory upstream would otherwise change
+        # the published page by itself, and `jaeger` is both a withheld
+        # component and an app there.
+        component = _comp("svc", identifiers={"helm_chart": "gandalf"}, repositories=[
+            {"url": "https://github.com/ranking-agent/gandalf", "role": "source"}])
+        before = build_payload([component], _Probes(tmp_path / "a").build())
+        probes = _Probes(tmp_path / "b").apps_index(["gandalf", "jaeger-collector"])
+        for app in ("gandalf", "jaeger-collector"):
+            probes.deployment_app(
+                app,
+                app={"chart": f"oci://ghcr.io/x/charts/{app}",
+                     "images": [{"repo": "ranking-agent/gandalf"}]},
+                ci={"chartVersion": "9.9.9"},
+            )
+        after = build_payload([component], probes.build())
+        assert after == before
+        assert "jaeger-collector" not in json.dumps(after)
+
     def test_every_row_carries_what_a_band_needs(self, component, synced):
         # Adding a key to the payload is safe and renaming one is not: the JS
         # reads these three by name to draw a band, and a row missing any of

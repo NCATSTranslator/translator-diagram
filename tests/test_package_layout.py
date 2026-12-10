@@ -44,11 +44,16 @@ ALLOWED = {
     # may not import each other.
     "charts": {"components"},
     "deployments": {"components", "payload_details"},
+    # What translator-deployments records about each app. At the layer of
+    # charts, and for the same reason: sync and the build both ask it.
+    "deployment_records": {"components", "payload_details"},
     # The transport under sync: one URL into one file. It knows HTTP and the
     # cache's file shapes, and nothing about what a component is.
     "fetch": {"files"},
     "flow": {"components"},
-    "sync": {"charts", "components", "deployments", "fetch", "files"},
+    "sync": {
+        "charts", "components", "deployment_records", "deployments", "fetch", "files",
+    },
     # privacy filters plain dictionaries, so it needs to know nothing about
     # where they came from, and dashboard can apply it without anything in the
     # graph moving. It reaches files only to find its policy.
@@ -64,7 +69,9 @@ ALLOWED = {
     # resolves one cell from it; rows assembles one component's row;
     # dashboard assembles the payload and renders the page. Splitting it this
     # way is what keeps any one of them small enough to hold in a head.
-    "synced_data": {"charts", "components", "files", "payload_details"},
+    "synced_data": {
+        "charts", "components", "deployment_records", "files", "payload_details",
+    },
     "stages": {"components", "files", "flow"},
     "cells": {
         "charts", "components", "deployments", "files", "payload_details", "synced_data",

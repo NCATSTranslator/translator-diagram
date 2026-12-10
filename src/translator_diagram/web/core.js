@@ -499,21 +499,78 @@
      key or a value this page does not know still reads as "not known", as
      an older payload's rows would.
 
-     ponytail: one public home. When the consolidated chart repository
-     exists, it is a state beside `recorded` (FUTURE.md). */
+     `deployments` is not one of the payload's values either. `helm_status`
+     is about translator-devops alone, and a component whose only home is
+     NCATSTranslator/translator-deployments still arrives as
+     `none-in-devops`. That repository's `app.yaml` names a published chart,
+     so here the row is `deployments`: it leaves the `no-helm` view and
+     counts in the Helm share, on both sides.
+
+     A component recorded in both keeps `recorded` and its translator-devops
+     word and link, and gains `record`, which the cell draws as a second
+     line. Every sentence about a deployment record is in `deploymentRecord`
+     below, for the cell, its tooltip and the Component view alike. */
   const HELM_STATES = {
     "none-in-devops": { group: "No public Helm chart known" },
     recorded: { group: "Public chart in translator-devops" },
+    deployments: { group: "Deployment record proposed in translator-deployments" },
     "not-devops-hosted": { group: "Runs outside ITRB" },
     "none-expected": { group: "No chart needed" },
     withheld: { group: "Withheld from this page" },
   };
   const HELM_ORDER = Object.keys(HELM_STATES);
 
+  /* What a row says about NCATSTranslator/translator-deployments, or null
+     when its file names no app there.
+
+     "Proposed" and "not yet in use" are the point of every sentence: ITRB has
+     not adopted the repository, so a record is somebody's pull request, not a
+     fact about a cluster. When that changes, the wording changes here and
+     nowhere else.
+
+     `deployment_apps` is what the component file names; `deployment_records`
+     holds only the apps the last sync could read. An app with no record is
+     said to be unread, as a chart the sync could not read is, rather than
+     vouched for. */
+  function deploymentRecord(row) {
+    const apps = Array.isArray(row.deployment_apps) ? row.deployment_apps : [];
+    if (!apps.length) return null;
+    const records = Array.isArray(row.deployment_records) ? row.deployment_records : [];
+    const unread = apps.filter((app) => !records.some((record) => record && record.app === app));
+    return {
+      apps,
+      records,
+      unread,
+      word: "record proposed",
+      note: records.length
+        ? "A deployment record in NCATSTranslator/translator-deployments, which says which chart version and image tags are proposed for ci, test and prod. ITRB does not deploy from that repository yet, so this is what is proposed, not what is deployed."
+        : "Recorded as an app in NCATSTranslator/translator-deployments, but the last sync could not read it: the name may be wrong, the directory may have gone, or the fetch failed.",
+      unreadNote: unread.length && records.length
+        ? `The last sync could not read ${unread.join(", ")} in translator-deployments.` : "",
+      pinsWithheld: "The chart version and image tags pinned at each level are withheld from the published page.",
+      href: href((records[0] || {}).source_url || ""),
+    };
+  }
+
+  /* Why a level shows no chart version or image tag, in the words of
+     deployment_records.level_pins's three problems. A number is named as one
+     because "not pinned" would send the reader to a file that plainly pins
+     something; the fix is upstream, where it wants quoting. */
+  const PIN_PROBLEMS = {
+    missing: "not pinned",
+    "not-text": "a number, not text",
+    "bad-path": "tag path not understood",
+  };
+  const pinProblem = (problem) => PIN_PROBLEMS[problem] || PIN_PROBLEMS.missing;
+
   function helmStatus(given) {
     const row = given || {};
-    const key = row.helm_status === null ? "withheld"
-      : row.helm_status in HELM_STATES ? row.helm_status : "none-in-devops";
+    const record = deploymentRecord(row);
+    // `deployments` is never read from the payload: see HELM_STATES.
+    const stated = row.helm_status === null ? "withheld"
+      : row.helm_status in HELM_STATES && row.helm_status !== "deployments"
+        ? row.helm_status : "none-in-devops";
+    const key = stated === "none-in-devops" && record ? "deployments" : stated;
     const names = row.chart_names || (row.helm_chart ? [row.helm_chart] : []);
     const kind = (row.recorded || {}).kind;
     let word;
@@ -542,6 +599,10 @@
     } else if (key === "withheld") {
       word = "withheld";
       note = "This published page withholds the Helm chart.";
+    } else if (key === "deployments") {
+      word = record.word;
+      note = `${record.note} No chart for it is known in translator-devops.`;
+      url = record.href;
     } else {
       word = "not known";
       note = "ITRB deploys this, but no public Helm chart is known. It may be deployed from a private chart or from instructions; this page cannot tell which.";
@@ -554,10 +615,16 @@
       rank: HELM_ORDER.indexOf(key),
       group: HELM_STATES[key].group,
       href: href(url),
+      // Null where the file names no app. Where the row's own word is
+      // already the record's (`deployments`), there is no second line to draw.
+      record,
+      second: record && key !== "deployments" ? record : null,
     };
   }
 
-  TD.helm = { status: helmStatus, STATES: HELM_STATES };
+  TD.helm = {
+    status: helmStatus, record: deploymentRecord, pinProblem, STATES: HELM_STATES,
+  };
 
   /* --- Theme ------------------------------------------------------------- */
 
@@ -585,7 +652,7 @@
      record is over deployed cells on rows with a recorded SmartAPI id, the
      same gate rows.py uses for `unregistered`; the other component shares
      are over rows, except the Helm one, which is over the rows that want a
-     chart (`recorded` or `none-in-devops`). One mismatch to know: `none` is a row view (no version in any
+     chart (`recorded`, `deployments` or `none-in-devops`). One mismatch to know: `none` is a row view (no version in any
      environment) while its share counts cells. */
   function figures(data) {
     const rows = data.rows || [];
@@ -617,8 +684,9 @@
         // Classified as the column and the no-helm view classify them, so a
         // row the view lists is always in the count its link stands for.
         share("deployed components with a public Helm chart",
-          helmKeys.filter((key) => key === "recorded").length,
-          helmKeys.filter((key) => key === "recorded" || key === "none-in-devops").length,
+          helmKeys.filter((key) => key === "recorded" || key === "deployments").length,
+          helmKeys.filter((key) =>
+            key === "recorded" || key === "deployments" || key === "none-in-devops").length,
           "no-helm"),
         share("components running the same version everywhere",
           rows.filter((r) => !envs.some((env) => cellModel(r, env).drift.length)).length,

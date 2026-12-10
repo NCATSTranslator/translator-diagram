@@ -64,6 +64,7 @@ const VIEW_TD = globalThis.TD;
 const {
   catalogNeighbours, catalogUrls, deployedIn, docLabel, fieldState, pageHtml, pickerGroups,
   panelConnections, panelHelm, recordedSection, schemaFields, updatedHtml,
+  deploymentPanel, helmSection,
 } = VIEW_TD.component;
 const SCHEMA = JSON.parse(fs.readFileSync(
   path.join(__dirname, "..", "..", "catalog", "schema", "component.schema.json"), "utf8"));
@@ -354,4 +355,120 @@ test("the Helm tab without a chart says why in the column's words, and claims no
   assert.match(unread, /the last sync could not read it/);
   assert.doesNotMatch(unread, /No chart recorded/);
   assert.doesNotMatch(unread, /From the chart in translator-devops/);
+});
+
+/* --- The deployment record, under the Helm section -------------------------- */
+
+const APP_URL = "https://github.com/NCATSTranslator/translator-deployments/tree/main/apps/gandalf";
+const GANDALF_RECORD = { app: "gandalf", chart: "oci://ghcr.io/ranking-agent/charts/gandalf",
+  release: null, source_url: APP_URL };
+const pinsAt = (chartVersion, tag, problem) => ({ chart_version: chartVersion,
+  chart_version_problem: chartVersion ? null : "missing",
+  images: [{ image: "ghcr.io/ranking-agent/gandalf", tag, problem: problem || null }] });
+const MOVED = { id: "dogpark-tier-0", helm_status: "recorded", chart_names: ["gandalf"],
+  helm_charts: [{ chart: "gandalf", source_url: "https://github.com/helxplatform/translator-devops" }],
+  deployment_apps: ["gandalf"], deployment_records: [GANDALF_RECORD],
+  deployment_pins: [{ ci: pinsAt("0.3.0", "2.3.1"), test: pinsAt("0.2.0", "2.3.1"),
+    prod: pinsAt("0.2.0", null, "not-text") }] };
+
+function bootWith(t, redactedFields) {
+  const saved = VIEW_TD.DATA;
+  const savedEnvs = VIEW_TD.ENVS;
+  t.after(() => { VIEW_TD.DATA = saved; VIEW_TD.ENVS = savedEnvs; });
+  VIEW_TD.boot({ rows: [], environments: ["dev", "ci", "test", "prod"],
+    ...(redactedFields ? { redacted: { fields: redactedFields } } : {}) });
+}
+
+test("a component with no app has no deployment record block", (t) => {
+  bootWith(t);
+  assert.equal(deploymentPanel({ id: "svc", helm_status: "recorded" }), "");
+  assert.equal(deploymentPanel({ id: "svc", deployment_apps: [] }), "");
+  // And its Helm section is the Helm tab, unchanged.
+  const row = { id: "svc", helm_status: "none-in-devops" };
+  assert.equal(helmSection(row), panelHelm(row));
+});
+
+test("a full build shows the record and what each level pins", (t) => {
+  bootWith(t);
+  const html = deploymentPanel(MOVED);
+  assert.match(html, /Deployment record/);
+  assert.match(html, /ITRB does not deploy from that repository yet/);
+  assert.match(html, /oci:\/\/ghcr\.io\/ranking-agent\/charts\/gandalf/);
+  assert.match(html, /href="https:\/\/github\.com\/NCATSTranslator\/translator-deployments\/tree\/main\/apps\/gandalf"/);
+  assert.match(html, /Pinned at each level/);
+  // The levels the record has, in the page's order; `dev` is not one of them.
+  assert.match(html, /<th><\/th><th>ci<\/th><th>test<\/th><th>prod<\/th>/);
+  assert.match(html, /Chart version<\/td><td><span class="cv-mono">0\.3\.0<\/span><\/td><td><span class="cv-mono">0\.2\.0<\/span>/);
+  assert.match(html, /2\.3\.1/);
+  // A tag YAML read as a number is named as that, not shown as a guess.
+  assert.match(html, /a number, not text/);
+  assert.doesNotMatch(html, /withheld from the published page/);
+  // The release name is the app's by default, so it is not repeated.
+  assert.doesNotMatch(html, /Release name/);
+  assert.match(deploymentPanel({ ...MOVED,
+    deployment_records: [{ ...GANDALF_RECORD, release: "gandalf-blue" }] }), /Release name.*gandalf-blue/s);
+});
+
+test("the published page shows the record, says the pins are withheld, and shows no version", (t) => {
+  bootWith(t, ["helm_images", "deployment_pins"]);
+  // As privacy.apply leaves the row: the pins emptied, the record whole.
+  const html = deploymentPanel({ ...MOVED, deployment_pins: [] });
+  assert.match(html, /oci:\/\/ghcr\.io\/ranking-agent\/charts\/gandalf/);
+  assert.match(html, /The chart version and image tags pinned at each level are withheld/);
+  assert.doesNotMatch(html, /Pinned at each level/);
+  // Even if a pin did reach the page, a build that says it withholds them
+  // does not draw them.
+  const leaked = deploymentPanel(MOVED);
+  assert.doesNotMatch(leaked, /0\.3\.0|2\.3\.1|Pinned at each level/);
+});
+
+test("a level whose values file was not read is a column that says so", (t) => {
+  bootWith(t);
+  const html = deploymentPanel({ ...MOVED,
+    deployment_pins: [{ ci: pinsAt("0.3.0", "2.3.1"), test: null, prod: pinsAt(null, null, "missing") }] });
+  assert.match(html, /<th>ci<\/th><th>test, not read<\/th><th>prod<\/th>/);
+  assert.match(html, /not pinned/);
+});
+
+test("a level the page has no environment for still gets its column, after the ones it knows", (t) => {
+  // The levels are the record's own. If translator-deployments adds one, it
+  // shows up here without an edit, rather than being dropped unseen.
+  bootWith(t);
+  const html = deploymentPanel({ ...MOVED,
+    deployment_pins: [{ staging: pinsAt("0.4.0", "2.4.0"), prod: pinsAt("0.2.0", "2.3.1"),
+      ci: pinsAt("0.3.0", "2.3.1") }] });
+  assert.match(html, /<th><\/th><th>ci<\/th><th>prod<\/th><th>staging<\/th>/);
+  assert.match(html, /0\.4\.0/);
+});
+
+test("an app the sync could not read is named, with no block to vouch for it", (t) => {
+  bootWith(t);
+  const unread = deploymentPanel({ id: "svc", deployment_apps: ["typo"], deployment_records: [] });
+  assert.match(unread, /the last sync could not read it/);
+  assert.doesNotMatch(unread, /open in translator-deployments/);
+  const partly = deploymentPanel({ ...MOVED, deployment_apps: ["gandalf", "typo"] });
+  assert.match(partly, /could not read typo/);
+  assert.match(partly, /open in translator-deployments/);
+});
+
+test("with a record and no chart, the section does not also say the chart is not known", (t) => {
+  bootWith(t);
+  const only = { id: "svc", helm_status: "none-in-devops",
+    deployment_apps: ["gandalf"], deployment_records: [GANDALF_RECORD], deployment_pins: [] };
+  const html = helmSection(only);
+  assert.doesNotMatch(html, /no public Helm chart is known/);
+  assert.match(html, /No chart for it is known in translator-devops/);
+  assert.equal(html.match(/ITRB does not deploy from that repository yet/g).length, 1);
+  // With both, the chart comes first and the record after it.
+  const both = helmSection(MOVED);
+  assert.ok(both.indexOf("From the chart in translator-devops") < both.indexOf("Deployment record"));
+  assert.ok(both.indexOf("From the chart in translator-devops") >= 0);
+});
+
+test("an app name or chart from upstream is escaped on its way in", (t) => {
+  bootWith(t);
+  const html = deploymentPanel({ id: "svc", deployment_apps: ["<b>x</b>"],
+    deployment_records: [{ app: "<b>x</b>", chart: "<script>alert(1)</script>",
+      release: "\"><img>", source_url: "javascript:alert(1)" }] });
+  assert.doesNotMatch(html, /<script>|<b>x<\/b>|<img>|href="javascript:/);
 });

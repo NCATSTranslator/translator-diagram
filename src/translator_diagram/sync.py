@@ -26,6 +26,13 @@ from .components import (
     endpoint_url_in,
     github_repo,
 )
+from .deployment_records import (
+    APP_FILES,
+    app_dirs,
+    app_matches,
+    app_meta,
+    safe_app_name,
+)
 from .deployments import (
     deployments_from_smartapi,
     derive_deployments,
@@ -46,6 +53,8 @@ from .fetch import (
 from .files import (
     chart_commit_path,
     confirmed_hosts,
+    deployment_apps_index_path,
+    deployment_file_path,
     derived_path,
     endpoint_path,
     helm_file_path,
@@ -130,6 +139,25 @@ DEVOPS_CHART_COMMIT = (
 It dates the *intent* to deploy, not a deployment: a chart change that was
 never rolled out, and a rollout of an unchanged chart, both make it wrong.
 Whatever renders it has to say which of the two it is — see FUTURE.md.
+"""
+
+DEPLOYMENTS_RAW = (
+    "https://raw.githubusercontent.com/NCATSTranslator/translator-deployments"
+    "/main/apps/{app}/{file}"
+)
+"""One file out of one app's directory: `app.yaml` or a level's values file
+(`deployment_records.APP_FILES`)."""
+
+DEPLOYMENTS_APPS_INDEX = (
+    "https://api.github.com/repos/NCATSTranslator/translator-deployments"
+    "/contents/apps?ref=main"
+)
+"""Every app directory under `apps/`, in one call.
+
+The repository keeps no list of its apps on purpose (its helmfile reads the
+directory), so the listing is the only index there is. `main` is named here
+and in `DEPLOYMENTS_RAW` for the reason `develop` is above; maturity levels
+are files in that repository, not branches.
 """
 
 GITHUB_REPO_META = "https://api.github.com/repos/{repo}"
@@ -275,8 +303,8 @@ def _confirmed_deployments(
 
 
 # What one sync spends from GitHub's API budget, and why it is close to the
-# floor: 1 chart index + ~19 repository descriptions + ~6 chart commits + ~20
-# release lists ≈ 46 calls. That fits under the 60-an-hour unauthenticated
+# floor: 1 chart index + 1 apps listing + ~19 repository descriptions + ~6
+# chart commits + ~20 release lists ≈ 47 calls. That fits under the 60-an-hour unauthenticated
 # ceiling once, and is nothing against the 5000 a GITHUB_TOKEN raises it to
 # (see `fetch._headers`). Every planner below is keyed by the thing being
 # fetched rather than by the component asking for it, which is what keeps the
@@ -384,6 +412,82 @@ def _plan_index_chart_fetches(
                 (DEVOPS_RAW.format(chart=chart, file="Chart.yaml"), destination)
             )
     return jobs
+
+
+def _claimed_apps(components: Iterable[ComponentFile]) -> list[str]:
+    """Every translator-deployments app a component file records, sorted and
+    deduped.
+
+    Names that are not one safe directory name are left out: the schema
+    refuses them in a real file, and this is what keeps a hand-built
+    component from planning a fetch outside `deployments/apps/`.
+    """
+    return sorted(
+        {app for c in components for app in c.deployment_apps if safe_app_name(app)}
+    )
+
+
+def _plan_app_fetches(
+    components: Iterable[ComponentFile], root: Path
+) -> list[tuple[str, Path]]:
+    """Every (url, destination) for a recorded app's four files.
+
+    Wave one, like the claimed charts: a recorded app's files depend on
+    nothing but the component file, so a throttled listing call still leaves
+    the page its records. All four come from the raw host and cost nothing
+    against the API budget. Keyed by app, so components sharing one pay once.
+    """
+    return [
+        (DEPLOYMENTS_RAW.format(app=app, file=name), deployment_file_path(root, app, name))
+        for app in _claimed_apps(components)
+        for name in APP_FILES.values()
+    ]
+
+
+def _apps_index(root: Path) -> list[Any] | None:
+    """The cached `apps/` listing, or None when there is none to read.
+
+    None and an empty list are different answers, and the summary says so: a
+    listing that could not be read means "not checked", where an empty one
+    would mean every recorded app has gone.
+    """
+    index = read_json(deployment_apps_index_path(root))
+    return index if isinstance(index, list) else None
+
+
+def _app_names(root: Path) -> list[str]:
+    """App directory names from the cached listing, tolerating its absence."""
+    return app_dirs(_apps_index(root))
+
+
+def _plan_index_app_fetches(
+    root: Path, planned: Iterable[Path] = ()
+) -> list[tuple[str, Path]]:
+    """An `app.yaml` for every app the listing named, minus the ones planned.
+
+    `app.yaml` is what `deployment_records.app_matches` reads to say which
+    component an unrecorded app looks like. The values files stay in
+    `_plan_app_fetches`, recorded apps only: nothing shows an unrecorded
+    app's pins, so its environment configuration is never cached at all.
+    Deduped on the destination, as `_plan_index_chart_fetches` is.
+    """
+    already = set(planned)
+    jobs = []
+    for app in _app_names(root):
+        destination = deployment_file_path(root, app, APP_FILES["app"])
+        if destination not in already:
+            jobs.append(
+                (DEPLOYMENTS_RAW.format(app=app, file=APP_FILES["app"]), destination)
+            )
+    return jobs
+
+
+def _cached_app_meta(root: Path, apps: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Every cached app, in the shape `deployment_records.app_matches` reads."""
+    def read_file(app: str, name: str) -> dict[str, Any] | None:
+        return read_yaml(deployment_file_path(root, app, name))
+
+    return {app: app_meta(read_file, app) for app in apps}
 
 
 def _plan_chart_commits(
@@ -787,6 +891,52 @@ def _echo_matching_summary(
     )
 
 
+def _echo_app_summary(
+    components: list[ComponentFile], root: Path, echo: Callable[[str], None]
+) -> None:
+    """The lines about NCATSTranslator/translator-deployments.
+
+    Three, printed even at zero. The middle one is the reason the listing is
+    fetched at all: an app no component file records, beside the component it
+    looks like and why, is a component that has just moved, and recording it
+    is one `identifiers.deployment_app` line in that file. Nothing but that
+    line puts an app on the page (`deployment_records.app_matches` says why),
+    and an unrecorded app fails nothing: the repository is not yet what ITRB
+    deploys from, and a new directory there must not be able to stop a build.
+
+    One line instead when there is no listing to read, since "not checked"
+    is all that can be said.
+    """
+    if _apps_index(root) is None:
+        echo("Apps in translator-deployments: not checked, no apps listing was read")
+        return
+    names = _app_names(root)
+    recorded = _claimed_apps(components)
+    echo(
+        f"Apps in translator-deployments: {len(names)}; "
+        f"recorded by component files: {len(recorded)}"
+    )
+
+    matched = app_matches(names, _cached_app_meta(root, names), components)
+    suggestions = [
+        f"{app} → {', '.join(match['components'])} "
+        f"({match['confidence']}: {match['evidence']})"
+        if match["components"] else f"{app} → no component suggested"
+        for app, match in matched.items()
+        if match["confidence"] != "recorded"
+    ]
+    echo(
+        f"translator-deployments apps no component file records: {len(suggestions)}"
+        + (f" ({'; '.join(suggestions)})" if suggestions else "")
+    )
+
+    missing = [app for app in recorded if app not in names]
+    echo(
+        "Apps recorded in component files but not in translator-deployments: "
+        f"{len(missing)}" + (f" ({', '.join(missing)})" if missing else "")
+    )
+
+
 def _echo_chart_reviews(
     components: list[ComponentFile],
     root: Path,
@@ -862,18 +1012,20 @@ def sync(
 
     1. Wave one waits on nothing: the SmartAPI registry, the OpenTelemetry
        collectors, the infores catalog, the chart index, the claimed charts'
-       files and last commits, and each source repository's releases and
-       description.
+       files and last commits, each source repository's releases and
+       description, and the translator-deployments apps listing with the
+       recorded apps' files.
     2. Wave two waits on wave one and nothing else, so it all goes out in one
        pool: the OpenAPI and `/status` endpoints the registry and the
        component files point at, a `Chart.yaml` for every chart the index
-       names, a root probe of every known deployment, and the conventional
+       names, an `app.yaml` for every app the listing names, a root probe of
+       every known deployment, and the conventional
        `transltr.io` hosts nobody registered — each believed only if it
        reports the component's own infores. What it confirms is probed by the
        next run (`_confirmed_deployments`).
 
-    Then the run writes `derived.json`, prints the chart and matching summaries,
-    and writes the manifest.
+    Then the run writes `derived.json`, prints the chart, app and matching
+    summaries, and writes the manifest.
     """
     report = SyncReport(started_at=now())
     root.mkdir(parents=True, exist_ok=True)
@@ -928,10 +1080,12 @@ def sync(
     repo_jobs = _plan_repo_meta(components, root)
     chart_jobs = _plan_chart_fetches(components, root)
     commit_jobs = _plan_chart_commits(components, root)
+    app_jobs = _plan_app_fetches(components, root)
     echo(
         "Fetching the SmartAPI registry, the OpenTelemetry collectors, the "
-        f"infores catalog, the chart index, {len(release_jobs)} GitHub release "
-        f"lists and {len(repo_jobs)} repository descriptions ..."
+        "infores catalog, the chart index, the translator-deployments apps "
+        f"listing, {len(release_jobs)} GitHub release lists and "
+        f"{len(repo_jobs)} repository descriptions ..."
     )
     registry_jobs = [(SMARTAPI_QUERY, smartapi_path(root))]
     registry_jobs += [
@@ -947,6 +1101,10 @@ def sync(
         + commit_jobs
         + repo_jobs
         + release_jobs
+        # Last, so a manifest from before this source existed and one from
+        # after differ only by entries added at the end.
+        + [(DEPLOYMENTS_APPS_INDEX, deployment_apps_index_path(root))]
+        + app_jobs
     )
     throttled = sum(
         1
@@ -988,6 +1146,9 @@ def sync(
     index_chart_jobs = _plan_index_chart_fetches(
         root, [destination for _, destination in chart_jobs]
     )
+    index_app_jobs = _plan_index_app_fetches(
+        root, [destination for _, destination in app_jobs]
+    )
     pending, rejected = _plan_derived_probes(components, by_smartapi, previous, max_age)
     candidate_roots = _root_probed_candidates(pending, root)
     root_jobs = [
@@ -996,8 +1157,9 @@ def sync(
         if job[1] not in candidate_roots
     ]
     echo(
-        f"Fetching {len(endpoint_jobs)} component endpoints and "
-        f"{len(index_chart_jobs)} unclaimed charts, and probing "
+        f"Fetching {len(endpoint_jobs)} component endpoints, "
+        f"{len(index_chart_jobs)} unclaimed charts and "
+        f"{len(index_app_jobs)} unrecorded apps, and probing "
         f"{len(root_jobs)} deployment roots ..."
     )
     if rejected:
@@ -1014,7 +1176,8 @@ def sync(
             for component, _, candidate in pending
         ]
         run_all(
-            (endpoint_jobs + index_chart_jobs, fetch_to), (root_jobs, probe_to),
+            (endpoint_jobs + index_chart_jobs + index_app_jobs, fetch_to),
+            (root_jobs, probe_to),
             pool=pool,
         )
         confirmed = [
@@ -1043,6 +1206,7 @@ def sync(
             f"Helm charts recorded in component files but not in translator-devops: "
             f"{len(missing)}" + (f" ({', '.join(missing)})" if missing else "")
         )
+    _echo_app_summary(components, root, echo)
     # And now the matching problem itself, answered with evidence rather than
     # guessed at. Both lines are the sync's half of the data PR they ask for:
     # a chart nothing accounts for wants an entry in unknown.yaml, and a

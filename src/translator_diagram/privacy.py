@@ -73,8 +73,10 @@ in the policy. Only a field a cell actually read its value from belongs here.
 
 
 ALSO_WITHHELD = {
-    "helm_chart": ("chart_names", "helm_charts", "helm_status"),
-    "chart_names": ("helm_chart", "helm_charts", "helm_status"),
+    "helm_chart": ("chart_names", "helm_charts", "helm_status", "config_home"),
+    "chart_names": ("helm_chart", "helm_charts", "helm_status", "config_home"),
+    "deployment_apps": ("deployment_records", "deployment_pins", "config_home"),
+    "deployment_records": ("deployment_pins",),
 }
 """Fields withheld together: read each entry as "withholding the key also
 withholds every field in its value".
@@ -98,6 +100,14 @@ An emptied `helm_status` is null, which the page shows as withheld
 It goes one way only. `helm_charts` (the detail blocks) and `helm_status`
 are not keys here, so either can be withheld alone and leave the names.
 
+The translator-deployments fields follow the same reasoning. An app's name
+(`deployment_apps`) is repeated in its record, and `config_home` says whether
+a chart or an app is recorded at all, so withholding either kind of name
+withholds that too. `deployment_pins` is paired with `deployment_records` by
+position and means nothing without it, so the records take the pins with
+them; the pins alone can be withheld and leave the records, which is what
+`config/privacy.yaml` does.
+
 Add an entry for a new row field that repeats another field, or is computed
 from one. `tests/test_privacy.py` catches a file value left behind by looking
 for the value itself, so it cannot catch a field like `helm_status`, which
@@ -119,6 +129,8 @@ FIELD_RECORDED_KEYS = {
     "type": "component_type",
     "chart_names": "helm_chart",
     "helm_charts": "helm_chart",
+    "deployment_apps": "deployment_app",
+    "deployment_records": "deployment_app",
     "otel_presence": "otel_services",
     "repository": "repositories",
     "docs": "documentation",
@@ -491,6 +503,11 @@ ROW_FREE_TEXT: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("repository_meta",), ("description", "topics")),
     (("helm_charts",), ("description",)),
     (("helm_charts", "last_changed"), ("subject",)),
+    # What an `app.yaml` in translator-deployments says, in its author's
+    # words. A chart published as `.../charts/jaeger-v2` on a kept row loses
+    # the word rather than stopping the build; the app's name and link are
+    # ours (the component file's), so they are references and stay whole.
+    (("deployment_records",), ("chart", "release")),
     (("catalog",), ("name", "description")),
     (("environments", "*"), ("status_message", "openapi_title")),
     # The component file as written. Its prose is ours, but it is prose: a

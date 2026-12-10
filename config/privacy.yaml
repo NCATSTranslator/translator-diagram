@@ -49,6 +49,15 @@ fields:
       requests, limits, storage — and never an image repository or tag;
       tests/test_payload_details.py scans every cached chart's real output to
       keep it that way.
+  - name: deployment_pins
+    reason: >-
+      The chart version and image tags NCATSTranslator/translator-deployments
+      pins for each app at ci, test and prod. A version inventory by another
+      route, withheld for the reason helm_images is (issue #128), and one
+      thing more: ITRB does not deploy from that repository yet, so a pin is
+      what somebody proposes, and beside the version grid it would read as
+      what is running. That an app has a record there, its name, the chart it
+      names and the link are published (deployment_apps, deployment_records).
 
 # `helm_version` was withheld here until the side drawer (now the Component
 # view) was built, and is not any more. The chart's appVersion is a claim about what *should* be deployed, it

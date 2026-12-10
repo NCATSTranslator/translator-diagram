@@ -58,6 +58,8 @@ uv run pytest
   `flow-steps.yaml`.
 - No identifier is claimed by two components, or by a component *and*
   `unknown.yaml`.
+- A component's `deployment_app` names and its `role: deployment` links into
+  translator-deployments name the same apps.
 
 `diagram.ubiquitous: true` marks cross-cutting infrastructure (jaeger today)
 that the Map view draws beside each caller instead of as one central node.
@@ -121,6 +123,19 @@ public chart is left without `helm_chart`, and the dashboard lists it as
 `not known`, which is the list the move to a single public chart repository
 works from. `helm_chart: null` says a component has no chart and needs none.
 A `kind: library` or `kind: cli` needs no chart either way.
+
+**`deployment_app` names a directory in translator-deployments.**
+[`NCATSTranslator/translator-deployments`](https://github.com/NCATSTranslator/translator-deployments)
+is where Translator is moving its deployment configuration: one directory per
+app under `apps/`, holding where the app's chart is published and which chart
+version and image tags are pinned at ci, test and prod. When a component gets
+a directory there, record its name in `deployment_app` (a list when one
+component is several apps) and add the directory's URL to `repositories` with
+`role: deployment`. ITRB does not deploy from that repository yet, so leave
+`helm_chart` and its `helm-chart` link as they are: the page shows a
+component recorded in both. `sync-components` prints every app no component
+records, with the component it looks like, so a newly moved component is one
+line to add.
 
 **`summary`, `description` and `notes` answer different questions.**
 

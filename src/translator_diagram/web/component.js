@@ -607,6 +607,86 @@
     return sections(parts);
   }
 
+  /* What each level pins for one app: a column per level, a row for the
+     chart version and one per image. Only a full build has pins to draw; the
+     published page withholds them (config/privacy.yaml), and deploymentPanel
+     says so instead.
+
+     The levels are the pins' own keys, in the page's environment order where
+     it knows them, so a level translator-deployments adds shows up without
+     an edit here. A level whose values file the sync could not read is a
+     column of dashes under a header that says so. */
+  function pinsTable(pins) {
+    if (!pins || typeof pins !== "object") return "";
+    const levels = [
+      ...envs().filter((env) => env in pins),
+      ...Object.keys(pins).filter((level) => !envs().includes(level)),
+    ];
+    if (!levels.length) return "";
+    const pinned = (value, problem) =>
+      (filled(value) ? mono(value) : note(TD.helm.pinProblem(problem)));
+    const images = [];
+    for (const level of levels) {
+      for (const image of list((pins[level] || {}).images)) {
+        if (filled(image.image) && !images.includes(image.image)) images.push(image.image);
+      }
+    }
+    const cell = (level, read) => (pins[level] ? read(pins[level]) : "");
+    const bodyRows = [
+      ["Chart version", ...levels.map((level) => cell(level, (at) =>
+        pinned(at.chart_version, at.chart_version_problem)))],
+      ...images.map((name) => [mono(name), ...levels.map((level) => cell(level, (at) => {
+        const image = list(at.images).find((entry) => entry.image === name);
+        return image ? pinned(image.tag, image.problem) : "";
+      }))]),
+    ];
+    return heading("Pinned at each level") + table(
+      ["", ...levels.map((level) => (pins[level] ? level : `${level}, not read`))], bodyRows);
+  }
+
+  function recordBlock(record, pins) {
+    return heading(record.app || "app") + dl([
+      drow("App", record.app ? mono(record.app) : "", true),
+      drow("Chart", record.chart ? mono(record.chart) : "", true),
+      drow("Release name", record.release ? mono(record.release) : ""),
+      drow("Record", ext(record.source_url, "open in translator-deployments")),
+    ]) + pinsTable(pins);
+  }
+
+  /* The component's record in NCATSTranslator/translator-deployments, under
+     its chart in the Helm section. Nothing where the file names no app.
+
+     Every sentence is TD.helm's: what a record is and that ITRB does not use
+     the repository yet, that an app could not be read, and that the pins are
+     withheld. On a row whose only home is that repository the status's own
+     note already says the first of those, and stands in for the Helm tab's
+     "no chart" line (helmSection). */
+  function deploymentPanel(row) {
+    const status = TD.helm.status(row);
+    const record = status.record;
+    if (!record) return "";
+    const withheld = list((data().redacted || {}).fields).includes("deployment_pins");
+    const pins = withheld ? [] : list(row.deployment_pins);
+    const parts = [
+      heading("Deployment record")
+        + caption(status.key === "deployments" ? status.note : record.note),
+      ...record.records.map((entry, index) => recordBlock(entry, pins[index])),
+      record.unreadNote ? muted(record.unreadNote) : "",
+      // Said, or the absence reads as "this record pins nothing".
+      withheld && record.records.length ? caption(record.pinsWithheld) : "",
+    ];
+    return sections(parts);
+  }
+
+  /* The Helm section: the translator-devops chart, then the
+     translator-deployments record. With a record and no chart, the record's
+     note says there is no chart, so the chart's own "not known" line would
+     only contradict the row's word in the table. */
+  function helmSection(row) {
+    const chart = TD.helm.status(row).key === "deployments" ? "" : panelHelm(row);
+    return chart + deploymentPanel(row);
+  }
+
   /* --- SmartAPI tab -------------------------------------------------------- */
 
   function candidatesHtml(row) {
@@ -933,7 +1013,7 @@
     { id: "overview", label: "Overview", render: panelOverview },
     { id: "smartapi", label: "SmartAPI", render: panelSmartapi },
     { id: "releases", label: "Releases", render: panelReleases },
-    { id: "helm", label: "Helm", render: panelHelm },
+    { id: "helm", label: "Helm", render: helmSection },
     { id: "connections", label: "Connections", render: panelConnections },
   ];
 
@@ -1121,5 +1201,7 @@
   view.pageHtml = pageHtml;
   view.panelConnections = panelConnections;
   view.panelHelm = panelHelm;
+  view.deploymentPanel = deploymentPanel;
+  view.helmSection = helmSection;
   view.updatedHtml = updatedHtml;
 })();

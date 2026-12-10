@@ -47,6 +47,7 @@ The dashboard is a second, parallel stack over the same components:
 | `components.py` | `ComponentFile` and `Deployment` (one `catalog/components/<id>.yaml`), `parse_component`, `load_components`, `endpoint_url_in`, `github_repo`, `ENVIRONMENTS`, `DEFAULT_ENDPOINT_PATHS` |
 | `deployments.py` | Where a component is deployed: `smartapi_record_for`, `deployments_from_smartapi` (declared, then described), `derive_deployments` (the ITRB hostname convention) and `merge_deployments` (recorded beats registered beats derived) |
 | `charts.py` | Which component each translator-devops chart belongs to: `chart_matches` and its five ordered rules, `unclaimed_charts`, `chart_dirs`, `CHART_META_FILES` — below both `sync` and `dashboard`, which each ask and may not import each other |
+| `deployment_records.py` | What NCATSTranslator/translator-deployments records about each app (not `deployments.py`): the layout (`LEVELS`, `APP_FILES`, `app_dirs`, `app_url`), `app_record` (what the page may say about an app) and `level_pins`, the only reader of a values file, which returns `chartVersion` and the tag at each path `app.yaml` declares and nothing else, and `app_matches`, whose `recorded` rule is the only one the page acts on — below both `sync` and `synced_data` |
 | `flow.py` | `flow_depths`, `in_flow_order`, `isolated` — ordering components from the data sources to the user |
 | `fetch.py` | The transport: `fetch_to` (saves the body), `probe_to` (saves only how the host answered), `http_fetch`, and the injected `Fetcher` type that keeps tests off the network |
 | `sync.py` | What to fetch and in what order: the URL constants, the `_plan_*` planners, the two waves, derived-host confirmation, and the manifest |
@@ -335,6 +336,20 @@ registration, then a chart describing what should have been deployed. Whatever
 you add must appear in `SOURCE_LABELS` so the badge names it — a version whose
 provenance is invisible is the thing the dashboard exists to avoid.
 
+A source that says what is *proposed* gets no tier. translator-deployments
+is the one today: its pins are fetched and shown as a deployment record, and
+`build_cell` never sees them, because ITRB does not deploy from that
+repository yet.
+
+**Change what is read from translator-deployments** → `deployment_records.py`.
+`app_record` is what the page may say about an app and `level_pins` is the
+only reader of a values file; adding a value means adding a named path to
+that allowlist, never walking the document.
+`tests/test_deployment_records.py` holds both to exact key sets, over
+canary values and over every cached file. A new row field built from either
+needs its line in `privacy.ALSO_WITHHELD`, and a decision in
+`config/privacy.yaml`.
+
 **Touch anything that calls the GitHub API** → it is the one host here with a
 budget: 60 calls an hour per address unauthenticated, 5000 with a
 `GITHUB_TOKEN` in the environment, which `_headers` sends to api.github.com and
@@ -463,6 +478,16 @@ rendering, and says something that is not true.
   only what is public belongs here. An explicit `helm_chart: null`, or `kind:
   library`/`cli`, is `none-expected`, so a component that needs no chart is
   never counted as a gap.
+- **A proposal as a deployment.** What translator-deployments pins for a
+  level is somebody's pull request until ITRB deploys from that repository.
+  It is no tier of the version chain, the published page withholds it
+  (`deployment_pins`), and every sentence the page prints about a record
+  says "proposed" (`deploymentRecord` in `web/core.js`).
+- **An app nobody recorded.** A row shows a deployment record only for the
+  apps its own file names in `identifiers.deployment_app`.
+  `deployment_records.app_matches` also says which component an unrecorded
+  app looks like, and that goes to the sync summary and nowhere else, so a
+  directory added upstream cannot change the page by itself.
 - **Free text as fact.** Repository descriptions, SmartAPI prose, and Helm
   `description` fields are scrubbed for withheld ids and shown as context, not
   as version or deployment truth.
@@ -494,6 +519,43 @@ least about. `FUTURE.md` records what it would cost to fill them in.
 the older question. `sync` now carries the previous manifest's path-to-URL map
 and re-fetches anything whose URL moved. If you add a fetcher, give it a stable
 destination path and let that map do the work.
+
+**No payload key lists the apps in translator-deployments, and an
+unrecorded one fails nothing.** The chart side does both: `unclaimed_charts`
+is in the payload, and `privacy.verify` stops a published build when one of
+those names contains a withheld id, which is how a new `jaeger_v2` chart
+stopped the daily build until #110 claimed it. `jaeger` is an app in
+translator-deployments too, and that repository is not yet what ITRB deploys
+from, so a directory appearing there must be able neither to leak a name nor
+to stop a build. Unrecorded apps are printed by `sync-components`; the
+record of a withheld component travels on its row and is dropped with it.
+`tests/test_privacy.py` builds a cache with `gandalf`, `jaeger` and an
+unrecorded `jaeger-collector` and checks both builds.
+
+**`deployment_pins` is paired with `deployment_records` by position, and
+names no app.** A row field that holds a value the component file wrote
+takes that value out of the row's copy of the file when it is withheld
+(`privacy.apply`, `FIELD_RECORDED_KEYS`). `config/privacy.yaml` withholds the
+pins and not the records, so pins keyed by app name would have blanked
+`identifiers.deployment_app` in the Recorded section of every published
+page.
+
+**`helm_status` has no value for translator-deployments.** Its four values
+are a payload contract and are about translator-devops alone. `config_home`
+sits beside it and says which repositories the file records a component in:
+`both`, not "moving", because whether a component in both is on its way from
+one to the other is ITRB's to say. The page's `deployments` Helm state is
+derived in `web/core.js` and is never in the payload.
+
+**A translator-deployments values file is cached whole and read through an
+allowlist.** `fetch_to` writes whatever a URL answered, so
+`data/sync/deployments/apps/<app>/values-<level>.yaml` holds that level's
+security groups, node placement and Secret names. Reducing it on the way in
+would mean `sync` parsing `app.yaml` to learn which keys to keep, which is
+the judgement `sync` does not make. Instead the files are fetched only for
+apps a component records, `level_pins` is their only reader, and
+`SyncedData.deployment_app` keeps and returns the reduced form alone. The
+cache is gitignored and `pages.yml` uploads `data/dashboard/` only.
 
 **The privacy filter is about reach, not secrecy.** Everything the dashboard
 shows is read from public services, this repository is public, and

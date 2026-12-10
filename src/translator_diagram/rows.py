@@ -71,10 +71,11 @@ def helm_status(component: ComponentFile, charts: list[str]) -> str:
     A recorded chart wins over everything else: a library that does ship a
     chart has one, and saying so is the stronger fact.
 
-    ponytail: one public home, so `recorded` means translator-devops. When
-    the consolidated chart repository exists, add a value for it (or a
-    `chart_home` key beside this one, keeping these values) and teach `sync`
-    to read both chart formats; FUTURE.md has the steps.
+    Every value is about translator-devops and nothing else. A component
+    with a directory in NCATSTranslator/translator-deployments keeps the
+    value it had: these four are a payload contract, and that repository is
+    not yet what ITRB deploys from. `config_home` beside this says which of
+    the two repositories a component is recorded in.
     """
     if charts:
         return "recorded"
@@ -83,6 +84,32 @@ def helm_status(component: ComponentFile, charts: list[str]) -> str:
     if component.hosted_at not in (None, "ITRB"):
         return "not-devops-hosted"
     return "none-in-devops"
+
+
+def config_home(component: ComponentFile) -> str | None:
+    """Which repositories hold this component's deployment configuration.
+
+    - `devops`: a chart in helxplatform/translator-devops, and nothing else.
+    - `both`: that, and a directory in NCATSTranslator/translator-deployments.
+    - `deployments`: a directory there, and no translator-devops chart.
+    - None: neither is recorded.
+
+    Read from the component file alone, so it says what somebody recorded
+    and not what a sync happened to fetch. `both` rather than "moving":
+    ITRB has not adopted translator-deployments, and whether a component in
+    both is on its way from one to the other is not this field's to say.
+
+    Named for the configuration, not the chart: translator-deployments holds
+    which chart version and image tags each level pins, and the chart itself
+    stays in the component's own repository.
+    """
+    devops = bool(component.helm_charts)
+    deployments = bool(component.deployment_apps)
+    if devops and deployments:
+        return "both"
+    if devops:
+        return "devops"
+    return "deployments" if deployments else None
 
 
 # --- Dates, and the release a cell is running ------------------------------
@@ -277,6 +304,36 @@ def _helm_blocks(
     return blocks
 
 
+def _deployment_blocks(
+    component: ComponentFile, synced: SyncedData
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One record per translator-deployments app the file names and the sync
+    could read, and what each level pins for it.
+
+    Two lists paired by position rather than one list of blocks, because
+    `config/privacy.yaml` withholds the pins and not the records, and a row
+    field is withheld whole. The pins carry no app name of their own for the
+    same reason: a field holding a value the component file wrote takes that
+    value out of the file's copy when it is withheld (`privacy.apply`), and
+    withholding the pins must not blank the app's name in the Recorded
+    section.
+
+    Only apps the file names are looked up. An app in translator-deployments
+    that no component records is in the sync summary and nowhere in the
+    payload, so a new directory upstream cannot change a row, or reach the
+    published page under a name a withheld component shares.
+    """
+    records, pins = [], []
+    for app in component.deployment_apps:
+        found = synced.deployment_app(app)
+        if found is None:
+            continue
+        # Copies: the reader memoises, and privacy scrubs a row in place.
+        records.append(copy.deepcopy(found["record"]))
+        pins.append(copy.deepcopy(found["pins"]))
+    return records, pins
+
+
 def _chart_repository(
     component: ComponentFile, chart: str, chart_count: int
 ) -> str | None:
@@ -414,6 +471,7 @@ def build_rows(
         releases = synced.releases(source_repo)
         detail, chips = _releases_for(releases, cells)
         uptime = ((record.get("_status") or {}).get("uptime_status")) or None
+        deployment_records, deployment_pins = _deployment_blocks(component, synced)
         rows.append(
             {
                 "id": component.id,
@@ -471,6 +529,14 @@ def build_rows(
                 # of them, and `helm_charts` below is the detail block per chart.
                 "chart_names": charts,
                 "translator_all_wiki": component.translator_all_wiki,
+                # NCATSTranslator/translator-deployments: the apps the file
+                # names, what each one's `app.yaml` says, and what each level
+                # pins. A record says what is proposed, not what is deployed,
+                # so none of this feeds a cell's version.
+                "deployment_apps": component.deployment_apps,
+                "deployment_records": deployment_records,
+                "deployment_pins": deployment_pins,
+                "config_home": config_home(component),
                 "repositories": [
                     {
                         "url": repo.get("url"),

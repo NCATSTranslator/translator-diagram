@@ -178,6 +178,24 @@
             }
           ]
         },
+        "deployment_app": {
+          "description": "App directory name(s) under NCATSTranslator/translator-deployments/apps, the repository Translator is moving its deployment configuration into; a list when one component is deployed as several apps. ITRB does not deploy from that repository yet, so leave helm_chart as it is: the two are recorded side by side until translator-devops is retired. Absent means the component has no directory there yet.",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ]
+        },
         "translator_all_wiki": {
           "description": "Page slug in the NCATSTranslator/Translator-All wiki.",
           "type": [

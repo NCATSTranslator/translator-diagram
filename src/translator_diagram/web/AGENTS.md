@@ -287,10 +287,28 @@ other breakpoints first:
   and SmartAPI, and the table overflowed at 1401–1510px, by up to 115px
   with every third row open.
 
-Measure a new column with rows open as well as collapsed: `?expand=` with
-every id, and with every third one. `no-helm` still filters at any width. Its
+Measure a new column with rows open as well as collapsed: `tools/shoot.py
+--measure --open every`, and `--open third` for every third one. `no-helm`
+still filters at any width. Its
 `not known` is the muted `why` style, with no dot or warning colour: it is
 something the page has not been told, not a fault.
+
+**`deployments` is a Helm state the payload never sends.** `helm_status` is
+about translator-devops alone and its four values are a contract, so a
+component whose only home is NCATSTranslator/translator-deployments arrives
+as `none-in-devops`. `TD.helm.status` turns that into the page-only state
+`deployments` when the row's `deployment_apps` is not empty, as it turns a
+null status into `withheld`. That is what takes the row out of the `no-helm`
+view and into the Helm share. A component recorded in both repositories
+keeps `recorded`, and its cell gains a second line, `record proposed`, which
+is shorter than `translator-devops` so that the column is no wider for it.
+
+Every sentence about a deployment record is in `deploymentRecord` in
+`core.js`, and each says "proposed" or "not yet": ITRB does not deploy from
+that repository. When it does, the wording changes there and nowhere else.
+The Component view draws what each level pins only where the payload has
+pins and does not list `deployment_pins` as withheld, so a published page
+says the pins are withheld rather than showing an empty table.
 
 **The table is a tinted board, and it was chosen over two others.** Three
 directions were mocked up over the real payload and compared side by side: a

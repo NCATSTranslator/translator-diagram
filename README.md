@@ -276,6 +276,15 @@ review. The other way round, a chart a component file records that
 translator-devops does not list (a typo, or a chart removed upstream) is named
 too, and the page says it could not read that chart.
 
+For
+[`NCATSTranslator/translator-deployments`](https://github.com/NCATSTranslator/translator-deployments),
+the repository Translator is moving its deployment configuration into, it
+says how many apps there are and how many a component file records, and
+names each unrecorded one beside the component it looks like. That is a
+component that has just moved: recording it is one `deployment_app` line in
+its file ([`catalog/README.md`](catalog/README.md) says how). Nothing else
+puts an app on the page, and an unrecorded one fails nothing.
+
 It exists to test whether the metadata in `catalog/` is worth keeping. Two
 things it reports are the answer:
 
@@ -313,6 +322,15 @@ things it reports are the answer:
   the work left before every component has a public chart. The column is
   the first to hide as the window narrows, at 1520px and below; the view
   works at any width.
+- **Which components have a record in translator-deployments.** A component
+  whose file names an app in
+  [`NCATSTranslator/translator-deployments`](https://github.com/NCATSTranslator/translator-deployments)
+  gets a second line in the Helm chart column, `record proposed`, linked to
+  the app's directory, and a Deployment record block in its page's Helm
+  section: the app, the chart it names and the link. ITRB does not deploy
+  from that repository yet, and every sentence about a record says so. A
+  full build adds the chart version and image tags pinned at ci, test and
+  prod; those are never used as a cell's version.
 - **Why a cell is empty.** Every cell with no version says what happened
   instead, in a few words: `no such host`, `no API document found`,
   `serves a web page, not an API document`, `SmartAPI lists no prod server`,
@@ -354,6 +372,11 @@ image tags that would turn the version grid into a CVE-matching inventory.
 `appVersion` and other chart metadata stay in the published build; only image
 tags are redacted.
 
+It also withholds the chart version and image tags that
+translator-deployments pins at each level (`deployment_pins`), for the same
+reason and because a pin there is not yet what runs. That a component has a
+record, the chart it names and the link are published.
+
 Redaction is the default so that a forgotten flag costs information rather than
 publishing it, and the file is data rather than code so that the people who
 know which systems are sensitive can edit it without opening a Python module.
@@ -368,7 +391,7 @@ someone who looks — it keeps a few things off an indexed page. See
 the public/private split this anticipates.
 
 Release lists and repository metadata come from the GitHub API, which allows
-60 calls an hour to an unauthenticated address. A full sync spends about 46,
+60 calls an hour to an unauthenticated address. A full sync spends about 47,
 so a second `--force` sync within the hour runs short. Set `GITHUB_TOKEN` in
 `.env` (see [`env.default`](env.default)) or in the environment for a limit of
 5000; with `gh` logged in, `GITHUB_TOKEN=$(gh auth token) uv run
@@ -566,6 +589,7 @@ translator-diagram/
 │   │                       # the dashboard
 │   ├── deployments.py      # Where each component runs: recorded, registered, derived
 │   ├── charts.py           # Which component each Helm chart belongs to
+│   ├── deployment_records.py # What translator-deployments records per app
 │   ├── fetch.py            # One URL into one file: fetch_to, probe_to
 │   ├── sync.py             # Fetches what the component files point at
 │   ├── flow.py             # Data-flow depths, and the stage-order check

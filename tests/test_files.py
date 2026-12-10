@@ -7,6 +7,8 @@ from translator_diagram.files import (
     PROBE_KINDS,
     chart_commit_path,
     confirmed_hosts,
+    deployment_apps_index_path,
+    deployment_file_path,
     derived_path,
     endpoint_key,
     endpoint_path,
@@ -130,6 +132,19 @@ class TestCacheLayout:
         )
         assert chart_commit_path(tmp_path, "arax") == (
             tmp_path / "helm" / "arax" / "commit.json"
+        )
+
+    def test_a_deployment_apps_files_sit_apart_from_the_charts(self, tmp_path):
+        # `gandalf` is both a translator-devops chart and a translator-deployments
+        # app, so the two repositories' files need directories of their own.
+        assert deployment_apps_index_path(tmp_path) == (
+            tmp_path / "deployments" / "apps.json"
+        )
+        assert deployment_file_path(tmp_path, "gandalf", "values-ci.yaml") == (
+            tmp_path / "deployments" / "apps" / "gandalf" / "values-ci.yaml"
+        )
+        assert deployment_file_path(tmp_path, "gandalf", "app.yaml") != (
+            helm_file_path(tmp_path, "gandalf", "app.yaml")
         )
 
 
