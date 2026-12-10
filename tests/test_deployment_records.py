@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.dashboard_helpers import _parse
 from translator_diagram.dashboard_cli import DEFAULT_SYNC_DIR
 from translator_diagram.deployment_records import (
     APP_FILES,
@@ -11,6 +12,7 @@ from translator_diagram.deployment_records import (
     LEVELS,
     app_dirs,
     app_images,
+    app_matches,
     app_meta,
     app_record,
     app_url,
@@ -41,6 +43,8 @@ GANDALF_APP = {
         }
     ],
 }
+
+GANDALF_SOURCE = [{"url": "https://github.com/ranking-agent/gandalf", "role": "source"}]
 
 
 def _cached_apps() -> list[str | None]:
@@ -305,6 +309,81 @@ class TestLevelPins:
         assert [set(image) for image in pins["images"]] == [IMAGE_PIN_KEYS]
         assert not [found for found in _strings(pins) if "zz" in found]
         assert not [key for key in pins if "zz" in key]
+
+
+class TestAppMatches:
+    """Which component an app looks like, for the sync summary to suggest."""
+
+    def _match(self, app, components, app_yaml=None):
+        return app_matches([app], {app: {"app": app_yaml}}, components)[app]
+
+    def test_a_recorded_app_beats_every_other_rule(self):
+        recorder = _parse(id="dogpark-tier-0", identifiers={"deployment_app": "gandalf"})
+        namesake = _parse(id="gandalf", repositories=GANDALF_SOURCE)
+        found = self._match("gandalf", [namesake, recorder], GANDALF_APP)
+        assert (found["component"], found["confidence"]) == (
+            "dogpark-tier-0", "recorded")
+        assert "identifiers.deployment_app" in found["evidence"]
+
+    def test_a_recorded_name_must_match_exactly(self):
+        # A directory name on GitHub is case-sensitive, so `Gandalf` records
+        # a directory that does not exist rather than this one.
+        component = _parse(identifiers={"deployment_app": "Gandalf"})
+        assert self._match("gandalf", [component])["confidence"] == "none"
+
+    def test_an_image_released_from_the_components_repository(self):
+        component = _parse(id="dogpark-tier-0", repositories=[
+            {"url": "https://github.com/Ranking-Agent/Gandalf", "role": "source"}])
+        found = self._match("some-app", [component], GANDALF_APP)
+        assert (found["component"], found["confidence"]) == ("dogpark-tier-0", "strong")
+        assert "Ranking-Agent/Gandalf" in found["evidence"]
+
+    def test_every_component_sharing_the_repository_is_listed(self):
+        # The three shepherds share one repository, and the summary should
+        # say so rather than pick the first and look decided.
+        shared = [{"url": "https://github.com/BioPack-team/shepherd", "role": "source"}]
+        shepherds = [_parse(id=f"shepherd-{name}", repositories=shared)
+                     for name in ("aragorn", "arax", "bte")]
+        app_yaml = {"chart": "oci://x/shepherd",
+                    "images": [{"repo": "BioPack-team/shepherd"}]}
+        found = self._match("shepherd", shepherds, app_yaml)
+        assert found["components"] == [
+            "shepherd-aragorn", "shepherd-arax", "shepherd-bte"]
+        assert found["component"] == "shepherd-aragorn"
+
+    def test_an_app_named_for_a_recorded_chart_is_only_suggested(self):
+        # How jaeger is found: every image is third-party, so app.yaml lists
+        # none, and the directory is named for the old chart.
+        component = _parse(id="jaeger", identifiers={"helm_chart": ["Jaeger", "jaeger_v2"]})
+        found = self._match("jaeger", [component], {"chart": "oci://x/jaeger-v2"})
+        assert (found["component"], found["confidence"]) == ("jaeger", "suggested")
+        assert "chart" in found["evidence"]
+
+    def test_an_app_named_for_a_component_id_is_only_suggested(self):
+        found = self._match("Name-Lookup", [_parse(id="name-lookup")])
+        assert (found["component"], found["confidence"]) == ("name-lookup", "suggested")
+
+    def test_the_image_rule_beats_a_name(self):
+        by_name = _parse(id="gandalf")
+        by_image = _parse(id="dogpark-tier-0", repositories=GANDALF_SOURCE)
+        found = self._match("gandalf", [by_name, by_image], GANDALF_APP)
+        assert (found["component"], found["confidence"]) == ("dogpark-tier-0", "strong")
+
+    def test_an_app_nothing_points_at(self):
+        found = self._match("mystery", [_parse(id="svc")], {"chart": "oci://x/mystery"})
+        assert found == {"component": None, "components": [],
+                         "confidence": "none", "evidence": ""}
+
+    @pytest.mark.parametrize("app_yaml", [None, [], "x", {"images": "x"}])
+    def test_an_app_yaml_it_cannot_read_only_loses_the_image_rule(self, app_yaml):
+        component = _parse(id="svc", repositories=GANDALF_SOURCE,
+                           identifiers={"helm_chart": "app"})
+        found = self._match("app", [component], app_yaml)
+        assert found["confidence"] == "suggested"
+
+    def test_an_app_with_no_cached_files_still_matches_by_name(self):
+        component = _parse(id="svc", identifiers={"deployment_app": "app"})
+        assert app_matches(["app"], {}, [component])["app"]["confidence"] == "recorded"
 
 
 @pytest.mark.parametrize("app", _cached_apps())
