@@ -183,8 +183,10 @@ def build_main(components_dir, sync_dir, output_dir, include_private, watch):
             f"{len(policy.field_names)} fields "
             f"({', '.join(policy.field_names)}), per config/privacy.yaml."
         )
+    # Over deployed cells only, so a drop here can be deployments lost rather
+    # than versions: name the total the counts add up to.
     click.echo(
-        "Version sources: "
+        f"Version sources for the {deployments} deployments: "
         + ", ".join(f"{source} {count}" for source, count in sorted(tally.items()))
     )
     # Read off the rows rather than recomputed: build_rows has already walked
