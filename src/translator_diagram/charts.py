@@ -1,8 +1,8 @@
 """Which component each Helm chart in translator-devops belongs to.
 
-Fifty charts and twenty-six components, matched by rules ordered by how much
-each claims. Both `sync` (for its summary) and `dashboard` (for the unclaimed
-charts on the page) ask, so the rules live here, below both of them, and the
+Some fifty charts and some thirty components, matched by rules ordered by how
+much each claims. Both `sync` (for its summary) and `dashboard` (for the
+unclaimed charts on the page) ask, so the rules live here, below both of them, and the
 two cannot come to disagree about which charts nobody accounts for.
 """
 
@@ -84,8 +84,8 @@ def chart_matches(
 ) -> dict[str, dict[str, Any]]:
     """Which component each Helm chart in translator-devops belongs to.
 
-    Fifty charts, twenty-six components, and five ways one can point at the
-    other. The rules are tried in the order below and the first that matches
+    Some fifty charts, some thirty components, and five ways one can point at
+    the other. The rules are tried in the order below and the first that matches
     wins, because they are ordered by how much they claim: a chart somebody
     wrote down beats a chart whose name happens to match, which beats a chart
     that ships an image from the component's repository.

@@ -5,7 +5,7 @@ from translator_diagram.charts import chart_matches
 
 
 class TestChartMatches:
-    """Fifty charts against twenty-six components, in five rules."""
+    """Some fifty charts against some thirty components, in five rules."""
 
     def _match(self, chart, components, meta=None):
         return chart_matches([chart], {chart: meta or {}}, components)[chart]
