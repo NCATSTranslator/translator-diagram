@@ -4,6 +4,8 @@ Drift, the "last updated" date and the release a cell is running are all
 comparisons a single cell cannot make, which is why they are decided here.
 """
 
+import json
+
 from tests.dashboard_helpers import _comp, _Probes
 from translator_diagram.payload_details import releases_detail
 from translator_diagram.rows import (
@@ -587,3 +589,135 @@ class TestHelmStatus:
     def test_absent_is_not_none(self, synced):
         # Only an explicit null says "checked"; an absent key says nobody looked.
         assert self._row(synced, identifiers={})["helm_status"] == "none-in-devops"
+
+
+GANDALF_APP = {
+    "chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+    "images": [{"repo": "ranking-agent/gandalf",
+                "image": "ghcr.io/ranking-agent/gandalf",
+                "tagPath": ".image.gandalf.tag"}],
+}
+
+
+def _gandalf_values(chart_version, tag):
+    return {"chartVersion": chart_version, "image": {"gandalf": {"tag": tag}},
+            "ingress": {"host": "zz-host.example.org"}}
+
+
+class TestConfigHome:
+    """Which of the two repositories a component is recorded in."""
+
+    def _row(self, synced, **identifiers):
+        return build_rows([_comp("svc", identifiers=identifiers)], synced)[0]
+
+    def test_the_four_answers(self, synced):
+        assert self._row(synced)["config_home"] is None
+        assert self._row(synced, helm_chart="gandalf")["config_home"] == "devops"
+        assert self._row(synced, deployment_app="gandalf")["config_home"] == (
+            "deployments")
+        both = self._row(synced, helm_chart="gandalf", deployment_app="gandalf")
+        assert both["config_home"] == "both"
+
+    def test_it_is_what_the_file_records_not_what_a_sync_fetched(self, synced):
+        # Nothing is cached for this app. The file still says it has one.
+        row = self._row(synced, deployment_app="never-fetched")
+        assert row["config_home"] == "deployments"
+        assert row["deployment_apps"] == ["never-fetched"]
+        assert row["deployment_records"] == [] and row["deployment_pins"] == []
+
+    def test_a_chart_recorded_as_none_is_not_a_home(self, synced):
+        assert self._row(synced, helm_chart=None)["config_home"] is None
+
+    def test_a_record_does_not_change_the_helm_status(self, synced):
+        # `helm_status` is about translator-devops alone, and its values are a
+        # payload contract: a component that has moved keeps the one it had.
+        for identifiers, expected in (
+            ({"helm_chart": "gandalf"}, "recorded"),
+            ({}, "none-in-devops"),
+            ({"helm_chart": None}, "none-expected"),
+        ):
+            moved = {**identifiers, "deployment_app": "gandalf"}
+            assert self._row(synced, **identifiers)["helm_status"] == expected
+            assert self._row(synced, **moved)["helm_status"] == expected
+
+
+class TestDeploymentRecords:
+    """What translator-deployments records, on the row of the component that
+    names the app."""
+
+    def _row(self, synced, apps, **kwargs):
+        component = _comp("svc", identifiers={"deployment_app": apps}, **kwargs)
+        return build_rows([component], synced)[0]
+
+    def test_a_record_and_its_pins_reach_the_row(self, synced):
+        _Probes(synced.root).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=_gandalf_values("0.3.0", "2.3.1"),
+            test=_gandalf_values("0.2.0", "2.3.1"),
+            prod=_gandalf_values("0.2.0", "2.3.1"),
+        )
+        row = self._row(synced, "gandalf")
+        assert row["deployment_apps"] == ["gandalf"]
+        assert row["deployment_records"] == [{
+            "app": "gandalf",
+            "chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+            "release": None,
+            "source_url": ("https://github.com/NCATSTranslator/translator-deployments"
+                           "/tree/main/apps/gandalf"),
+        }]
+        [pins] = row["deployment_pins"]
+        assert list(pins) == ["ci", "test", "prod"]
+        assert [pins[level]["chart_version"] for level in pins] == [
+            "0.3.0", "0.2.0", "0.2.0"]
+        assert pins["ci"]["images"] == [
+            {"image": "ghcr.io/ranking-agent/gandalf", "tag": "2.3.1", "problem": None}]
+
+    def test_the_pins_are_paired_by_position_and_name_no_app(self, synced):
+        # Withholding the pins must not take the app's name out of the
+        # Recorded section, which it would if they repeated it.
+        probes = _Probes(synced.root)
+        for app in ("web", "loader"):
+            probes.deployment_app(app, app={"chart": f"oci://x/{app}"},
+                                  ci={"chartVersion": f"1.0-{app}"})
+        row = self._row(synced, ["web", "loader"])
+        assert [record["app"] for record in row["deployment_records"]] == [
+            "web", "loader"]
+        assert [pins["ci"]["chart_version"] for pins in row["deployment_pins"]] == [
+            "1.0-web", "1.0-loader"]
+        assert "web" not in json.dumps(row["deployment_pins"][0]).replace("1.0-web", "")
+
+    def test_an_app_the_sync_could_not_read_is_named_and_has_no_block(self, synced):
+        _Probes(synced.root).deployment_app("web", app={"chart": "oci://x/web"})
+        row = self._row(synced, ["web", "gone"])
+        assert row["deployment_apps"] == ["web", "gone"]
+        assert [record["app"] for record in row["deployment_records"]] == ["web"]
+        assert len(row["deployment_pins"]) == 1
+
+    def test_nothing_else_from_a_values_file_reaches_the_row(self, synced):
+        _Probes(synced.root).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=_gandalf_values("0.3.0", "2.3.1"))
+        assert "zz-host" not in json.dumps(self._row(synced, "gandalf"))
+
+    def test_only_an_app_the_file_names_is_looked_up(self, synced):
+        # `gandalf` is cached, listed upstream, named like this component's
+        # chart and released from its repository. Until its file names the
+        # app, none of that puts anything on its row.
+        _Probes(synced.root).apps_index(["gandalf"]).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=_gandalf_values("0.3.0", "2.3.1"))
+        component = _comp(
+            "gandalf", identifiers={"helm_chart": "gandalf"},
+            repositories=[{"url": "https://github.com/ranking-agent/gandalf",
+                           "role": "source"}])
+        row = build_rows([component], synced)[0]
+        assert row["deployment_apps"] == [] and row["deployment_records"] == []
+        assert row["deployment_pins"] == [] and row["config_home"] == "devops"
+
+    def test_two_rows_sharing_an_app_do_not_share_its_block(self, synced):
+        # privacy scrubs a row in place; one object on two rows would be
+        # scrubbed twice, or once for a row that was never asked about.
+        _Probes(synced.root).deployment_app("shepherd", app={"chart": "oci://x/s"})
+        rows = build_rows([
+            _comp("a", identifiers={"deployment_app": "shepherd"}),
+            _comp("b", identifiers={"deployment_app": "shepherd"}),
+        ], synced)
+        assert rows[0]["deployment_records"] == rows[1]["deployment_records"]
+        assert rows[0]["deployment_records"][0] is not rows[1]["deployment_records"][0]

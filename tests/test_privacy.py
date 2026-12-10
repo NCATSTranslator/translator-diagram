@@ -15,6 +15,7 @@ from translator_diagram.privacy import (
     UNCLAIMED_CHART_FREE_TEXT,
     Policy,
     Redaction,
+    _mentions,
     apply,
     load_policy,
     patterns_for,
@@ -300,6 +301,7 @@ class TestApply:
                 "infores": "infores:zz11",
                 "smartapi": "zz12",
                 "helm_chart": "chart-zz13",
+                "deployment_app": "app-zz30",
                 "translator_all_wiki": "wiki-zz14",
                 "otel_services": ["otel-zz15"],
             },
@@ -318,6 +320,8 @@ class TestApply:
             "notes": "Notes-zz27",
         }
         assert set(raw) == set(schema["properties"])
+        assert set(raw["identifiers"]) == set(
+            schema["properties"]["identifiers"]["properties"])
         row = build_rows(
             [parse_component(raw)], _Probes(tmp_path).build(counts={})
         )[0]
@@ -327,6 +331,7 @@ class TestApply:
             if key not in ("id", "recorded") and "zz" in json.dumps(value)
         ]
         assert "repository" in carrying and "chart_names" in carrying
+        assert "deployment_apps" in carrying
         for field in carrying:
             fresh = json.loads(json.dumps(row))
             before = {
@@ -462,6 +467,77 @@ class TestWithholdingTheChartNames:
         kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
                         _policy(fields=["helm_chart"]))
         assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
+
+
+class TestWithholdingTheDeploymentRecord:
+    """Four row fields about translator-deployments, and which go together."""
+
+    def _row(self, tmp_path):
+        probes = _Probes(tmp_path).deployment_app(
+            "app-zz30",
+            app={"chart": "oci://ghcr.io/x/charts/chart-zz31", "release": "release-zz32",
+                 "images": [{"image": "ghcr.io/x/image-zz33"}]},
+            ci={"chartVersion": "version-zz34", "image": {"tag": "tag-zz35"}},
+        )
+        component = parse_component({
+            "id": "svc", "name": "svc", "owner": "X",
+            "identifiers": {"helm_chart": "chart-zz13", "deployment_app": "app-zz30"},
+        })
+        row = build_rows([component], probes.build(counts={}))[0]
+        assert row["deployment_records"] and row["deployment_pins"]
+        assert row["config_home"] == "both"
+        return row
+
+    def test_withholding_the_pins_leaves_the_record(self, tmp_path):
+        # What config/privacy.yaml does: the page still says the component
+        # has a record and links it, and says nothing about versions.
+        policy = _policy(fields=["deployment_pins"])
+        kept, _ = apply([self._row(tmp_path)], policy)
+        row = kept[0]
+        assert row["deployment_pins"] == []
+        assert row["deployment_apps"] == ["app-zz30"]
+        assert row["deployment_records"][0]["chart"].endswith("chart-zz31")
+        assert row["config_home"] == "both"
+        assert row["recorded"]["identifiers"]["deployment_app"] == "app-zz30"
+        assert row["recorded_withheld"] == []
+        blob = json.dumps(row)
+        assert "zz34" not in blob and "zz35" not in blob and "zz33" not in blob
+        verify({"rows": kept}, policy)
+
+    def test_withholding_the_apps_withholds_everything_about_them(self, tmp_path):
+        policy = _policy(fields=["deployment_apps"])
+        kept, _ = apply([self._row(tmp_path)], policy)
+        row = kept[0]
+        assert row["deployment_apps"] == [] and row["deployment_records"] == []
+        assert row["deployment_pins"] == []
+        # Left as `both`, the page would still say an app is recorded.
+        assert row["config_home"] is None
+        assert row["recorded"]["identifiers"]["deployment_app"] is None
+        assert "identifiers.deployment_app" in row["recorded_withheld"]
+        assert not re.search(r"zz3\d", json.dumps(row))
+        # The chart is another fact, and stays.
+        assert row["chart_names"] == ["chart-zz13"]
+        verify({"rows": kept}, policy)
+
+    def test_withholding_the_records_takes_the_pins_they_are_paired_with(
+        self, tmp_path
+    ):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["deployment_records"]))
+        row = kept[0]
+        assert row["deployment_records"] == [] and row["deployment_pins"] == []
+        assert row["deployment_apps"] == ["app-zz30"]
+
+    @pytest.mark.parametrize("field", ["helm_chart", "chart_names"])
+    def test_withholding_the_chart_names_withholds_the_home(self, tmp_path, field):
+        # `both` or `devops` says a chart is recorded, which is what was withheld.
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=[field]))
+        assert kept[0]["config_home"] is None
+        assert kept[0]["deployment_apps"] == ["app-zz30"]
+
+    def test_the_repositorys_own_policy_withholds_the_pins_and_not_the_record(self):
+        fields = load_policy().field_names
+        assert "deployment_pins" in fields
+        assert not {"deployment_apps", "deployment_records", "config_home"} & set(fields)
 
 
 class TestThePolicyMustStillMatchTheData:
@@ -635,6 +711,87 @@ class TestInThePayload:
         verify(payload, policy)
         assert "such as … or" in json.dumps(payload["component_schema"], ensure_ascii=False)
 
+    def _moved(self, tmp_path):
+        """Two components that have moved to translator-deployments, one of
+        them withheld, and a third app upstream that nobody records."""
+        probes = _Probes(tmp_path / "moved")
+        probes.apps_index(["gandalf", "jaeger", "jaeger-collector"])
+        probes.deployment_app(
+            "gandalf",
+            app={"chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+                 "images": [{"image": "ghcr.io/ranking-agent/gandalf"}]},
+            ci={"chartVersion": "0.3.0", "image": {"tag": "2.3.1"}},
+        )
+        probes.deployment_app(
+            "jaeger",
+            app={"chart": "oci://ghcr.io/ncatstranslator/charts/jaeger-v2"},
+            ci={"chartVersion": "0.1.0"},
+        )
+        probes.deployment_app(
+            "jaeger-collector", app={"chart": "oci://ghcr.io/x/charts/collector"})
+        components = [
+            ComponentFile(id="alpha", name="alpha", owner="DOGSLED",
+                          refactor_status="New in Refactor",
+                          identifiers={"deployment_app": "gandalf"}),
+            ComponentFile(id="jaeger", name="jaeger", owner="DOGSLED",
+                          refactor_status="New in Refactor",
+                          identifiers={"deployment_app": "jaeger"}),
+        ]
+        return components, probes.build(counts={})
+
+    def test_a_withheld_components_app_is_nowhere_in_a_published_build(
+        self, tmp_path
+    ):
+        """`jaeger` is withheld by config/privacy.yaml and is one of the two
+        apps in translator-deployments. Its record travels on its row, which
+        is dropped, and nothing else in the payload is built from the apps."""
+        components, synced = self._moved(tmp_path)
+        policy = _policy(components=["jaeger"], fields=["deployment_pins"])
+        published = json.dumps(build_payload(components, synced, policy))
+        verify(json.loads(published), policy)
+        for leak in ("jaeger", "jaeger-v2", "apps/jaeger", "jaeger-collector"):
+            assert leak not in published.lower(), leak
+        # The component that is published keeps its record and loses its pins.
+        assert "apps/gandalf" in published
+        assert "0.3.0" not in published and "2.3.1" not in published
+
+    def test_the_full_build_has_what_the_published_one_withholds(self, tmp_path):
+        """The control for the test above: the same data does carry all of it."""
+        components, synced = self._moved(tmp_path)
+        private = json.dumps(build_payload(components, synced))
+        for present in ("apps/jaeger", "charts/jaeger-v2", "0.3.0", "2.3.1"):
+            assert present in private, present
+        # An app nobody records is in no build at all.
+        assert "jaeger-collector" not in private
+
+    def test_a_kept_rows_chart_naming_a_withheld_component_is_scrubbed(
+        self, tmp_path
+    ):
+        """`chart` is whatever upstream's app.yaml says. If a published
+        component's app is ever deployed from the chart a withheld component
+        is named for, the word goes and the build carries on: stopping the
+        daily publish over a repository ITRB does not yet use would be the
+        worse failure."""
+        probes = _Probes(tmp_path).deployment_app(
+            "tracing", app={"chart": "oci://ghcr.io/ncatstranslator/charts/jaeger-v2",
+                            "release": "jaeger"})
+        components = [
+            ComponentFile(id="alpha", name="alpha", owner="DOGSLED",
+                          refactor_status="New in Refactor",
+                          identifiers={"deployment_app": "tracing"}),
+            ComponentFile(id="jaeger", name="jaeger", owner="DOGSLED"),
+        ]
+        policy = _policy(components=["jaeger"])
+        payload = build_payload(components, probes.build(counts={}), policy)
+        verify(payload, policy)
+        [record] = payload["rows"][0]["deployment_records"]
+        assert record["chart"] == "oci://ghcr.io/ncatstranslator/charts/…-v2"
+        assert record["release"] == "…"
+        assert record["app"] == "tracing"
+        # These two, and the schema's own prose, which names Jaeger as an
+        # example of third-party software.
+        assert payload["redacted"]["mentions"] >= 2
+
     def test_the_withheld_row_is_gone_from_the_json_entirely(
         self, components, synced
     ):
@@ -737,6 +894,28 @@ class TestVerify:
             load_components(pathlib.Path("catalog/components")), SyncedData(sync_dir), policy
         )
         verify(payload, policy)
+
+
+def test_no_published_component_names_an_app_or_chart_after_a_withheld_one():
+    """A curation slip caught here rather than by the daily build stopping.
+
+    An app's name and link come from the component file and are published
+    whole, so `verify` refuses a published component whose app is named for
+    a withheld one (`jaeger-ui` beside a withheld `jaeger`). That is right,
+    and it is better found when the file is edited than at 07:00.
+    """
+    from translator_diagram.components import load_components
+
+    policy = load_policy()
+    for component in load_components(pathlib.Path("catalog/components")):
+        if component.id in policy.component_ids:
+            continue
+        for name in (*component.deployment_apps, *component.helm_charts):
+            for withheld in policy.component_ids:
+                assert not _mentions(name, withheld), (
+                    f"catalog/components/{component.id}.yaml names {name!r}, "
+                    f"which contains the withheld id {withheld!r}"
+                )
 
 
 def test_build_rows_is_unchanged_by_the_policy_argument(tmp_path):

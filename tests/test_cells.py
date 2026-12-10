@@ -10,6 +10,7 @@ import pytest
 from tests.dashboard_helpers import _cell, _comp, _Probes
 from translator_diagram.cells import (
     CELL_REASONS,
+    SOURCE_LABELS,
     _helm_facts,
     _live_openapi_facts,
     _status_facts,
@@ -159,6 +160,27 @@ class TestVersionSourceChain:
         )
         cell = build_rows([component], synced)[0]["environments"]["ci"]
         assert (cell["version"], cell["version_source"]) == ("1.16.0", "helm")
+
+    def test_a_translator_deployments_pin_is_not_a_version(self, tmp_path):
+        # A pin says what somebody proposes to deploy: ITRB does not deploy
+        # from that repository yet. So it is no tier of the chain, and a
+        # component with nothing else to go on shows no version, not the pin.
+        synced = _Probes(tmp_path).deployment_app(
+            "my-app",
+            app={"chart": "oci://x/my-app", "images": [{"image": "ghcr.io/x/my-app"}]},
+            ci={"chartVersion": "0.5.2", "image": {"tag": "9.9.9"}},
+        ).build()
+        component = _comp(
+            "svc",
+            identifiers={"deployment_app": "my-app"},
+            endpoints={"openapi": None},
+            environments={"ci": Deployment(env="ci", url="https://svc.ci/")},
+        )
+        row = build_rows([component], synced)[0]
+        assert row["deployment_pins"][0]["ci"]["images"][0]["tag"] == "9.9.9"
+        cell = row["environments"]["ci"]
+        assert (cell["version"], cell["version_source"]) == (None, None)
+        assert set(SOURCE_LABELS) == {"openapi", "status", "smartapi", "helm"}
 
     def test_a_live_version_beats_the_chart(self, tmp_path):
         # The chart says what was meant to ship; the endpoint says what did.
