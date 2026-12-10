@@ -544,16 +544,11 @@
   function chartBlock(chart) {
     const services = list(chart.services).map((service) => [
       service.name ? mono(service.name) : "",
-      val(service.replicas),
     ]);
     const deps = list(chart.dependencies).map((dep) => [
       dep.name ? mono(dep.name) : "",
       val(dep.version),
       dep.repository ? clip(dep.repository) : "",
-    ]);
-    const storage = list(chart.storage).map((entry) => [
-      entry.name ? mono(entry.name) : "",
-      val(entry.size),
     ]);
     const hosts = list(chart.ingress_hosts);
     const changed = chart.last_changed;
@@ -575,9 +570,8 @@
       + (deps.length ? heading("Dependencies") + table(["Name", "Version", "Repository"], deps) : "")
       + (services.length
         ? heading("Services")
-          + table(["Service", "Replicas"], services)
+          + table(["Service"], services)
         : "")
-      + (storage.length ? heading("Storage") + table(["Volume", "Size"], storage) : "")
       + (hosts.length
         ? heading("Ingress hosts") + caption("chart defaults")
           + stack(hosts.map((host) => mono(host)))

@@ -210,10 +210,11 @@ class TestHelmDetail:
         _cached_charts(),
         ids=lambda chart: chart or "no-charts-cached",
     )
-    def test_a_service_carries_no_cpu_or_memory(self, chart):
-        # Requests and limits stay off the page: a published list of memory
-        # limits points at the easiest service to exhaust. An allowlist rather
-        # than a scan for `requests`/`limits`, so a renamed key cannot slip by.
+    def test_the_helm_block_names_and_never_measures(self, chart):
+        # CPU, memory, replica counts and volume sizes stay off the page: a
+        # published list of them points at the smallest service or disk to
+        # exhaust. An allowlist rather than a scan for the keys that carry
+        # them, so a renamed or newly added key cannot slip by.
         if chart is None:
             pytest.skip(
                 "data/sync/helm/ holds no charts; run `uv run sync-components`"
@@ -224,8 +225,9 @@ class TestHelmDetail:
             read_yaml(helm_file_path(SYNC_DIR, chart, "values.yaml")),
             None,
         )
+        assert set(detail) == HELM_KEYS, chart
         for service in detail["services"]:
-            assert set(service) == {"name", "replicas"}, (chart, service)
+            assert set(service) == {"name"}, (chart, service)
 
     def test_the_image_scan_can_actually_fail(self):
         # Negative control for the scan above. A check that has never been seen
@@ -276,7 +278,7 @@ class TestHelmDetail:
             {"resources": {"requests": {"cpu": "800m", "memory": "8Gi"}}},
             None,
         )
-        assert detail["services"] == [{"name": "test-harness", "replicas": None}]
+        assert detail["services"] == [{"name": "test-harness"}]
 
     def test_a_list_item_with_resources_is_not_a_service(self):
         # answer-appraiser's `redis.master.initContainers[0]` has a resources
@@ -320,34 +322,6 @@ class TestHelmDetail:
         )
         assert [s["name"] for s in detail["services"]] == ["app.gandalf"]
 
-    def test_a_storage_mapping_is_not_a_size(self):
-        # jaeger's `jaeger.storage` is a mapping of storage backends. Read as a
-        # size it would publish a dictionary as a disk.
-        detail = helm_detail(
-            "jaeger",
-            {"name": "jaeger"},
-            {"jaeger": {"storage": {"cassandra": {"user": "user"}}}},
-            None,
-        )
-        assert detail["storage"] == []
-
-    def test_a_persistence_wrapper_is_dropped_from_the_name(self):
-        detail = helm_detail(
-            "shepherd",
-            {"name": "shepherd"},
-            {
-                "redis": {"master": {"persistence": {"size": "20Gi"}}},
-                "logs": {"persistentVolume": {"size": "3Gi"}},
-                "solr": {"storage": "400Gi"},
-            },
-            None,
-        )
-        assert detail["storage"] == [
-            {"name": "logs", "size": "3Gi"},
-            {"name": "redis.master", "size": "20Gi"},
-            {"name": "solr", "size": "400Gi"},
-        ]
-
     def test_placeholder_ingress_hosts_are_dropped(self):
         # `ingress_HOST` published as a hostname is worse than an empty list:
         # it looks like a fact.
@@ -377,39 +351,39 @@ class TestHelmDetail:
         )
         assert detail["ingress_hosts"] == ["answerappraiser.renci.org", "b.example"]
 
-    def test_a_resources_block_marks_a_service_without_its_numbers(self):
+    def test_a_workload_is_named_and_nothing_about_its_size_is_kept(self):
+        # The resources block and the replica count say a workload is here;
+        # what they hold is not read, and neither are volume sizes.
         detail = helm_detail(
             "shepherd",
             {"name": "shepherd"},
             {
                 "arax_pathfinder": {
+                    "replicaCount": 2,
                     "resources": {
                         "requests": {"cpu": "5000m", "memory": "20Gi"},
                         "limits": {"cpu": 2, "memory": "22Gi"},
-                    }
-                }
+                    },
+                },
+                "redis": {"master": {"persistence": {"size": "30Gi"}}},
+                "solr": {"storage": "400Gi"},
             },
             None,
         )
-        # The block says a workload is here; what it asks for is not read.
-        assert detail["services"] == [{"name": "arax_pathfinder", "replicas": None}]
+        assert detail["services"] == [{"name": "arax_pathfinder"}]
+        assert set(detail) == HELM_KEYS
+        assert not re.search(r"Gi\b|5000m|'2'|\b2\b", repr(detail))
 
-    def test_a_zero_replica_count_is_a_zero_not_a_gap(self):
-        # answer-appraiser scales `redis.replica` to 0 on purpose. A falsy test
-        # here would report it as "the chart does not say", which is a
-        # different claim.
+    def test_a_zero_replica_count_still_marks_a_workload(self):
+        # answer-appraiser scales `redis.replica` to 0 on purpose. It is still
+        # a workload the chart defines, so a falsy test must not drop it.
         detail = helm_detail(
             "answer-appraiser",
             {"name": "answer-appraiser"},
             {"redis": {"replica": {"replicaCount": 0}}},
             None,
         )
-        assert detail["services"] == [
-            {
-                "name": "redis.replica",
-                "replicas": 0,
-            }
-        ]
+        assert detail["services"] == [{"name": "redis.replica"}]
 
     @pytest.mark.parametrize("chart", [None, "", 0, False])
     def test_a_falsy_chart_is_none(self, chart):
@@ -625,6 +599,18 @@ class TestCatalogDetail:
     def test_a_missing_entry_is_none(self, entry):
         assert catalog_detail(entry) is None
 
+
+HELM_KEYS = {
+    "chart",
+    "chart_version",
+    "app_version",
+    "description",
+    "dependencies",
+    "services",
+    "ingress_hosts",
+    "source_url",
+}
+"""Every key a Helm block may carry. A new one is a decision to publish it."""
 
 IMAGE_KEYS = {"image", "images", "tag"}
 
