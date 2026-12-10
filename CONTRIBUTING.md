@@ -90,6 +90,11 @@ matters inside one directory.
   after, and `overview.json` and `index.html` are byte-identical. (`web/*.js`
   and `*.css` are inlined verbatim, comments included, so editing a comment
   there changes `index.html`; `diff` it to confirm only the comment moved.)
+  A change that adds a key to the payload cannot be byte-identical, and "it
+  only added the key" is then the claim to prove:
+  `tools/compare_overview.py` says whether two builds' payloads are identical
+  apart from the paths you name, and refuses a path that matches nothing. Its
+  docstring has the recipe.
   `sync` itself cannot be compared across two live runs, because upstream
   answers change in between, so replay a recorded one with
   `tools/replay_sync.py` — its docstring has the recipe.
