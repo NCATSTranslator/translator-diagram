@@ -70,6 +70,7 @@ SMARTAPI = "smartapi.json"
 DERIVED = "derived.json"
 INFORES_CATALOG = "infores_catalog.yaml"
 HELM_INDEX = "helm/index.json"
+DEPLOYMENT_APPS_INDEX = "deployments/apps.json"
 
 # The per-deployment files, in the order `cells._probe_statuses` walks them:
 # the root probe of the deployment URL itself, then the two documents.
@@ -137,6 +138,23 @@ def helm_file_path(root: Path, chart: str, name: str) -> Path:
 def chart_commit_path(root: Path, chart: str) -> Path:
     """The last commit touching one chart's directory."""
     return root / "helm" / chart / "commit.json"
+
+
+def deployment_apps_index_path(root: Path) -> Path:
+    """The translator-deployments `apps/` directory listing."""
+    return root / DEPLOYMENT_APPS_INDEX
+
+
+def deployment_file_path(root: Path, app: str, name: str) -> Path:
+    """One file out of one translator-deployments app: `app.yaml` or one
+    level's values file.
+
+    Under `deployments/apps/`, beside the listing rather than around it, so no
+    app name can land on `apps.json`, and nowhere near `helm/`: an app is
+    often named for the translator-devops chart it replaces (`gandalf`), and
+    the two repositories' files must never overwrite each other.
+    """
+    return root / "deployments" / "apps" / app / name
 
 
 # --- The shapes of the cache's own files ------------------------------------
