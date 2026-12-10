@@ -18,6 +18,8 @@ import jsonschema
 import pytest
 import yaml
 
+from translator_diagram.deployment_records import REPOSITORY, app_url
+
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "catalog"
 COMPONENTS_DIR = CATALOG / "components"
@@ -113,6 +115,20 @@ class TestSchema:
         # as two deployments.
         document["identifiers"]["helm_chart"] = ["shepherd", "shepherd"]
         assert list(validator.iter_errors(document))
+
+    def test_deployment_app_takes_one_directory_name_or_several(self, schema):
+        validator = _validator_for(schema)(schema)
+        document = _load(COMPONENTS_DIR / "name-lookup.yaml")
+        for value in ("name-lookup", ["web-server", "loader"], "jaeger_v2"):
+            document["identifiers"]["deployment_app"] = value
+            assert not list(validator.iter_errors(document)), value
+        # No null: "not moved yet" is the absent key, and nothing needs to say
+        # "checked, and it will never have one" while the move is under way.
+        # And no name that is not a single directory: it goes into a cache
+        # path and a URL.
+        for bad in (None, "", [], ["a", "a"], "../x", "apps/x", "a b", 3):
+            document["identifiers"]["deployment_app"] = bad
+            assert list(validator.iter_errors(document)), bad
 
     def test_third_party_names_its_software(self, schema):
         # The block exists to say *what* we deploy, so a bare `third_party: {}`
@@ -376,6 +392,26 @@ class TestUnknown:
                 f"Helm chart {name!r} is in unknown.yaml but is already "
                 f"claimed by {', '.join(claimed_charts[name])} — promote it by "
                 f"deleting the unknown.yaml entry"
+            )
+
+    def test_a_recorded_app_links_its_directory(self, components):
+        # The page links a record through `deployment_records.app_url`, and
+        # the file's own `role: deployment` link is what a reader of the file
+        # follows. One without the other, or two that disagree, is a typo in
+        # one of them.
+        for cid, data in components.items():
+            recorded = (data.get("identifiers") or {}).get("deployment_app")
+            apps = [recorded] if isinstance(recorded, str) else list(recorded or [])
+            linked = {
+                repository["url"]
+                for repository in data.get("repositories") or []
+                if repository.get("role") == "deployment"
+                and f"github.com/{REPOSITORY}/" in repository["url"]
+            }
+            assert linked == {app_url(app) for app in apps}, (
+                f"catalog/components/{cid}.yaml: identifiers.deployment_app and "
+                f"its `role: deployment` links to {REPOSITORY} must name the "
+                f"same apps"
             )
 
     def test_a_not_recorded_chart_is_not_already_recorded(self, unknown, claimed_charts):

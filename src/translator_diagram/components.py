@@ -120,22 +120,7 @@ class ComponentFile:
         spelled the short way, and an absent key is the empty list rather than
         `[None]`.
         """
-        recorded = self.identifiers.get("helm_chart")
-        if isinstance(recorded, str):
-            recorded = [recorded]
-        elif not isinstance(recorded, list):
-            recorded = []
-
-        names: list[str] = []
-        seen: set[str] = set()
-        for name in recorded:
-            if not isinstance(name, str):
-                continue
-            cleaned = name.strip()
-            if cleaned and cleaned not in seen:
-                seen.add(cleaned)
-                names.append(cleaned)
-        return names
+        return _recorded_names(self.identifiers.get("helm_chart"))
 
     @property
     def helm_chart_none(self) -> bool:
@@ -157,6 +142,18 @@ class ComponentFile:
         """
         charts = self.helm_charts
         return charts[0] if charts else None
+
+    @property
+    def deployment_apps(self) -> list[str]:
+        """Every app directory in NCATSTranslator/translator-deployments this
+        component is deployed as, in the order recorded.
+
+        `identifiers.deployment_app` is a string or a list, read the way
+        `helm_charts` reads its key. There is no first-app shorthand beside
+        it: `helm_chart` exists only because a payload key that was once a
+        string has to stay one, and this key starts as a list.
+        """
+        return _recorded_names(self.identifiers.get("deployment_app"))
 
     @property
     def otel_services(self) -> list[str]:
@@ -291,6 +288,29 @@ def endpoint_url_in(
     # Not urljoin: a base of .../api/arax/v1.4 must keep its path, and urljoin
     # would discard everything after the last slash.
     return deployment.url.rstrip("/") + "/" + path.lstrip("/")
+
+
+def _recorded_names(recorded: Any) -> list[str]:
+    """An identifier that is one name or several, as a list without repeats.
+
+    A string is the one-name case spelled the short way; an absent key, a
+    null or any other shape is the empty list rather than `[None]`.
+    """
+    if isinstance(recorded, str):
+        recorded = [recorded]
+    elif not isinstance(recorded, list):
+        recorded = []
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for name in recorded:
+        if not isinstance(name, str):
+            continue
+        cleaned = name.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            names.append(cleaned)
+    return names
 
 
 def github_repo(url: str | None) -> str | None:
