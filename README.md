@@ -593,6 +593,8 @@ translator-diagram/
 ├── docs/                   # The design, the metadata case and its research
 ├── tests/                  # One test file per module
 ├── tools/                  # replay_sync.py: sync() offline, from a recorded cache;
+│                           # compare_overview.py: two builds' payloads, apart
+│                           # from the keys you name;
 │                           # make_favicon.py: renders web/favicon.ico
 ├── .github/workflows/      # ci.yml (tests and lints), pages.yml (build + deploy)
 ├── pyproject.toml          # uv/hatchling project metadata and dependencies
