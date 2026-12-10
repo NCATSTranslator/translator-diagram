@@ -158,34 +158,65 @@ three shepherds share one), while SmartAPI and GitHub already cover most of
 them. This is a proposal to make to ITRB and the teams, not something this
 repository can do alone.
 
-## Move to the consolidated chart repository
+`app.yaml` in
+[translator-deployments](docs/metadata-sources.md#translator-deployments) is
+now the better place to ask for it. Every deployed component will have one,
+it already declares the repository each image is released from, and one
+optional `infores:` key there would let `deployment_records.app_matches`
+attribute an app without a curator.
 
-Translator plans to replace
+## Finish the move to translator-deployments
+
+Translator is moving its deployment configuration out of
 [`helxplatform/translator-devops`](https://github.com/helxplatform/translator-devops)
-with one public repository holding every component's Helm chart, including
-those that today exist only in ITRB's internal repositories. The dashboard
-already shows where things stand: the Helm chart column and the
-`?versions=no-helm` view list the components ITRB deploys with no public
-chart known (`helm_status: none-in-devops`).
+and into
+[`NCATSTranslator/translator-deployments`](https://github.com/NCATSTranslator/translator-deployments),
+and ITRB has not yet agreed to deploy from it. The dashboard reads both.
+For each app a component file names in `identifiers.deployment_app`, it
+shows the record (the chart `app.yaml` names, and the link) and, in a full
+build, the chart version and image tags each of ci, test and prod pins.
+[`docs/metadata-sources.md`](docs/metadata-sources.md#translator-deployments)
+describes the repository, and `deployment_records.py` is the code that reads
+it. What is left, roughly in the order it becomes useful:
 
-When the new repository exists, the work is roughly:
-
-1. **A second home.** `helm_status` (or a `chart_home` key beside it, keeping
-   today's values, since payload values are a contract) gains a value for the
-   new repository. `TD.helm.status` gets a word for it, and a component in
-   both, mid-move, reads as moving rather than as either one. The `ponytail:`
-   notes on `rows.helm_status` and `TD.helm` mark where.
-2. **An importer for both formats.** `sync` reads `Chart.yaml`,
-   `values.yaml` and `ncats-images-meta.yaml` from translator-devops
-   (`sync.DEVOPS_RAW`, `charts.CHART_META_FILES`). The new repository may lay
-   charts out differently, so the readers in `charts.py` and
-   `payload_details.helm_detail` first need to accept both layouts. Once
-   translator-devops is retired, they read the new layout only, and the old
-   readers are deleted rather than kept as a fallback.
-3. **Where `helm_chart` points.** Today it names translator-devops
-   directories (the schema says so). It either learns which repository a
-   name is in, or the new repository's names replace the old ones in one
-   catalog change.
+1. **Show how far the move has got.** `config_home` on every row says
+   `devops`, `both`, `deployments` or nothing. A view over it, and a count
+   beside the other shares, would list the components that have moved, the
+   ones in both, and the ones still to start.
+2. **Compare the pins with what is running.** A level's pinned image tag
+   beside the version that level's deployment reports is the check that the
+   new repository describes the clusters as they are, which is what ITRB
+   has to be convinced of. The values files also hold each level's ingress
+   host, which the git-crypt-encrypted files in translator-devops never
+   gave us; `level_pins` deliberately does not read it today, and reading
+   it means adding one more named path to that allowlist, never walking
+   the file.
+3. **Show what is waiting to be promoted.** ci ahead of test, or test ahead
+   of prod, is a deployment window's work list
+   ([#125](https://github.com/NCATSTranslator/translator-diagram/issues/125)).
+4. **Read the chart itself.** A moved component's chart is an OCI artifact
+   in its own repository's registry, so the chart description and
+   dependencies the Helm section shows for a translator-devops chart have
+   no source yet. Pulling `Chart.yaml` out of the registry at the pinned
+   version needs an anonymous token, a manifest and a layer, and `app.yaml`
+   does not say where the chart's source is.
+5. **Date each level.** The last commit touching `values-<level>.yaml` dates
+   that level's intent to deploy separately, where a translator-devops
+   chart's last commit dates all of them at once
+   ([#23](https://github.com/NCATSTranslator/translator-diagram/issues/23)).
+   One GitHub API call per app and level.
+6. **Link a component that has not moved to its questionnaire.** The
+   repository's `deployment-questionnaire` issues say where each remaining
+   component stands. Only the number, title, state and link belong here:
+   the bodies carry account ids and internal endpoints.
+7. **When ITRB adopts it.** The pins become a version source (a tier in
+   `cells.build_cell`, above the chart's `appVersion`), "proposed" and "not
+   yet" come out of `deploymentRecord` in `web/core.js`, and whether
+   `deployment_pins` stays withheld is asked again.
+8. **When translator-devops is retired.** `helm_chart`, `helm_status`, the
+   chart readers in `charts.py` and `payload_details.helm_detail`, and the
+   `helm_charts:` section of `unknown.yaml` are deleted rather than kept as
+   a fallback.
 
 If some components cannot get a public chart, a free-text field for how
 they are deployed would let the page say something better than `not

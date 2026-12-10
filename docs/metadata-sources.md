@@ -18,6 +18,7 @@ This is the research behind
 | `/status` | some components | Software version, data release, liveness | Partly — no shared schema |
 | OpenTelemetry | 41 service names | Runtime service identity, and the real call graph | **Yes**, with attribution work |
 | Helm charts | 8 of our 26 | Image, resources, storage, data downloads | Partly — see below |
+| translator-deployments | 2 apps, as of 2026-12-10 | The chart, chart version and image tags proposed for ci, test and prod | Not yet: ITRB does not deploy from it |
 | infores catalog | 496 resources | Stable CURIE, knowledge level, consumers | As a cross-reference only |
 | Technical Documentation | ~15 components | Prose architecture pages | Sparse and stale |
 | Translator-All wiki | hundreds of pages | Prose, links | Not machine-readable |
@@ -529,6 +530,93 @@ only source for resources and data downloads, and they are the one artifact
 every deployed component must have. That makes them the natural place to
 *require* a metadata block, if we ever want to require one — see
 [`FUTURE.md`](../FUTURE.md#require-a-metadata-block-in-the-helm-chart).
+
+## translator-deployments
+
+[`NCATSTranslator/translator-deployments`](https://github.com/NCATSTranslator/translator-deployments)
+is where Translator is moving its deployment configuration. Read on
+**2026-12-10**, at commit `3249f00`, when it held two apps. ITRB has not
+agreed to deploy from it, so everything in it is a proposal.
+
+```bash
+gh api "repos/NCATSTranslator/translator-deployments/contents/apps?ref=main" \
+  --jq '.[] | select(.type=="dir") | .name'
+```
+
+**It is not a chart repository.** It holds a *deployment record* per app,
+and the chart stays in the component's own repository, published as an OCI
+artifact:
+
+```text
+apps/<app>/app.yaml            where the chart and images are published
+apps/<app>/values-ci.yaml      chartVersion, image tags, ci's configuration
+apps/<app>/values-test.yaml    the same for test (ITRB's to change)
+apps/<app>/values-prod.yaml    the same for prod (ITRB's to change)
+charts/<chart>/                a chart with no repository of its own
+```
+
+```yaml
+# apps/gandalf/app.yaml
+chart: oci://ghcr.io/ranking-agent/charts/gandalf
+namespace: sri
+images:
+  - repo: ranking-agent/gandalf            # GitHub releases produce the image
+    image: ghcr.io/ranking-agent/gandalf   # where it is published
+    tagPath: .image.gandalf.tag            # the values key holding its tag
+```
+
+**What it gives that nothing else does.** Each values file pins the chart
+with a top-level `chartVersion` and sets every image tag explicitly, so the
+repository says, per maturity level, which version is meant to run. In
+translator-devops the per-environment values files are git-crypt encrypted
+and a chart's `appVersion` is one default for every environment. On
+2026-12-10 gandalf pinned chart 0.3.0 at ci and 0.2.0 at test and prod.
+
+**There is no list of apps, on purpose.** The repository's helmfile reads
+the `apps/` directory, and its own notes forbid a shared file listing them.
+The directory listing above is the only index, and it costs one GitHub API
+call; every file under it is on the raw host.
+
+**The levels are ci, test and prod**, by file name on one branch. There is
+no dev: an application's dev deployment stays in its own repository.
+
+**A values file is a level's whole environment configuration**: security
+group names, load balancer tags, node placement, storage classes, resource
+sizes, the names of Kubernetes Secrets. None of that belongs on this
+dashboard, so `deployment_records.level_pins` reads `chartVersion` and the
+value at each `tagPath` and nothing else. `tagPath` is written for yq; the
+reader follows a dot and plain keys, and reports any other shape rather
+than guess.
+
+**Matching an app to a component** is easier than matching a chart, because
+`images[].repo` is declared as the repository whose releases produce the
+image: `gandalf` names `ranking-agent/gandalf`, which is `dogpark-tier-0`'s
+source. An app made only of third-party images lists none (`jaeger`), and
+is found by its name instead: the repository's developer guide tells a team
+to name its directory for the release ITRB already runs, which is usually
+the translator-devops chart's name. `Chart.yaml`'s `home` and `sources`
+would help, but the chart is not in the repository to read.
+
+| Rule | Confidence | Finds |
+|---|---|---|
+| `identifiers.deployment_app` names the app | `recorded` | both, once recorded |
+| an `images[].repo` is the component's source repository | `strong` | gandalf → dogpark-tier-0 |
+| the app is named for a chart the component records | `suggested` | jaeger → jaeger |
+| the app is named for the component's id | `suggested` | — |
+
+Only the first puts anything on the page. The rest are printed by
+`sync-components` beside each app no component records.
+
+**Its issues are a second source, unread.** A `deployment-questionnaire`
+issue per component records where that component stands in the move. The
+bodies hold account ids and internal endpoints, so only a title and a state
+could ever be shown.
+
+**Conclusion:** the best source there has been for what is *meant* to run
+at each level, and not yet a source for what does. Read now so that the
+page can show which components have moved, and so the comparison with what
+is running is ready when ITRB asks for it; see
+[`FUTURE.md`](../FUTURE.md#finish-the-move-to-translator-deployments).
 
 ## infores catalog
 

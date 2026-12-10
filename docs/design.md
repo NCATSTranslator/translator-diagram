@@ -16,8 +16,8 @@ catalog/components/*.yaml ─┐
                            ▼
 SmartAPI, OpenAPI, ──▶ sync-components ──▶ data/sync/
 /status, GitHub,         (network,          raw bodies + manifest.json
-Helm, OTel, infores       no judgement)        │
-                                               ▼
+Helm, OTel, infores,      no judgement)        │
+translator-deployments                         ▼
 config/privacy.yaml ──────────────▶ build-dashboard ──▶ data/dashboard/
 catalog/flow-steps.yaml             (judgement,          index.html
 catalog/owner-colors.csv             no network)         overview.json
@@ -75,8 +75,9 @@ code:
   ones included, in `manifest.json`. A service being down is data, not an
   error: the run still succeeds, because "was this reachable just now" is the
   question the page exists to answer. It runs in two waves, because the
-  registry and the chart index (wave one) say what the per-endpoint and
-  per-chart fetches (wave two) should be.
+  registry, the chart index and the translator-deployments apps listing
+  (wave one) say what the per-endpoint, per-chart and per-app fetches (wave
+  two) should be.
 - **`build-dashboard` judges and does not fetch.** Every decision about what a
   version is, which source wins, or why a cell is empty is made from the cache,
   so all of it is testable from a fixture directory with no network.
@@ -95,6 +96,11 @@ always says which source a fact came from. Five orderings carry that:
 | Is a derived host real? | only if the document it serves reports the component's own `infores` | `sync._confirm_derived` |
 | What version is running? | OpenAPI `info` › `/status` › SmartAPI › Helm, badged with which | `cells.build_cell`, `SOURCE_LABELS` |
 | Does a cached body count? | only if *this* run fetched it with a 200 | `SyncedData` |
+
+What NCATSTranslator/translator-deployments pins for a level is deliberately
+not in the version order. ITRB does not deploy from that repository yet, so
+a pin is what somebody proposes; it is shown as a deployment record on the
+component's page (`deployment_records.py`), and never in a cell.
 
 A cell with no version says why, from one vocabulary (`CELL_REASONS`), so "we
 never asked" and "we asked and nothing is there" look different. Edges work
