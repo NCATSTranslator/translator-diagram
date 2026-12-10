@@ -368,7 +368,7 @@ someone who looks — it keeps a few things off an indexed page. See
 the public/private split this anticipates.
 
 Release lists and repository metadata come from the GitHub API, which allows
-60 calls an hour to an unauthenticated address. A full sync spends about 46,
+60 calls an hour to an unauthenticated address. A full sync spends about 47,
 so a second `--force` sync within the hour runs short. Set `GITHUB_TOKEN` in
 `.env` (see [`env.default`](env.default)) or in the environment for a limit of
 5000; with `gh` logged in, `GITHUB_TOKEN=$(gh auth token) uv run

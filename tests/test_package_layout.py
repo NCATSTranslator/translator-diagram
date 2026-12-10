@@ -51,7 +51,9 @@ ALLOWED = {
     # cache's file shapes, and nothing about what a component is.
     "fetch": {"files"},
     "flow": {"components"},
-    "sync": {"charts", "components", "deployments", "fetch", "files"},
+    "sync": {
+        "charts", "components", "deployment_records", "deployments", "fetch", "files",
+    },
     # privacy filters plain dictionaries, so it needs to know nothing about
     # where they came from, and dashboard can apply it without anything in the
     # graph moving. It reaches files only to find its policy.

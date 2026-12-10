@@ -44,7 +44,7 @@ Thirteen of twenty-six components show no `Last updated`: they publish no
 GitHub releases and appear in no SmartAPI record. `GET /repos/{owner}/{name}`
 returns `pushed_at`, which would date every one of them that has a repository,
 at the cost of a second GitHub call per repository — about 19 more per sync,
-on top of the 46 it already spends.
+on top of the 47 it already spends.
 
 Deliberately not done for now: a push to any branch moves `pushed_at`, so it
 answers "has anyone touched this repository" rather than "has this component
@@ -77,7 +77,7 @@ are withheld today.
 The two dating ideas at the top spend from the same allowance: **60 requests
 an hour** for an unauthenticated address, 5000 with a `GITHUB_TOKEN` in the
 environment (see `_headers` in `fetch.py`). One full sync currently spends
-about 46, broken down in the comment above `_source_repos` in `sync.py`.
+about 47, broken down in the comment above `_source_repos` in `sync.py`.
 Release lists are already keyed by repository rather than by component, so the
 three shepherds cost one call between them; anything added here should be keyed
 the same way.

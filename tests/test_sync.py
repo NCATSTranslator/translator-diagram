@@ -7,10 +7,13 @@ from pathlib import Path
 
 from tests.dashboard_helpers import FakeFetcher, _comp, _Probes, _registry
 from translator_diagram.components import OTEL_ENVIRONMENTS, Deployment
+from translator_diagram.deployment_records import APP_FILES, BRANCH, REPOSITORY
 from translator_diagram.fetch import _headers, now
 from translator_diagram.files import (
     SMARTAPI,
     chart_commit_path,
+    deployment_apps_index_path,
+    deployment_file_path,
     derived_path,
     endpoint_key,
     endpoint_path,
@@ -22,6 +25,8 @@ from translator_diagram.files import (
     smartapi_path,
 )
 from translator_diagram.sync import (
+    DEPLOYMENTS_APPS_INDEX,
+    DEPLOYMENTS_RAW,
     DEVOPS_HELM_INDEX,
     HELM_FILES,
     INFORES_CATALOG,
@@ -29,8 +34,10 @@ from translator_diagram.sync import (
     SMARTAPI_QUERY,
     _chart_totals,
     _confirm_derived,
+    _plan_app_fetches,
     _plan_chart_commits,
     _plan_chart_fetches,
+    _plan_index_app_fetches,
     _plan_index_chart_fetches,
     _plan_release_fetches,
     _plan_repo_meta,
@@ -331,6 +338,221 @@ class TestChartIndex:
         sync([_comp("svc")], tmp_path, fetcher=fetcher, max_age=0)
         assert DEVOPS_HELM_INDEX in fetcher.urls
         assert any(u.endswith("/helm/strider/Chart.yaml") for u in fetcher.urls)
+
+
+class TestAppFetches:
+    """A recorded translator-deployments app: four raw files, in wave one."""
+
+    def test_the_urls_name_the_repository_and_branch_the_records_link(self):
+        # The page links `deployment_records.app_url`; what is fetched has to
+        # be the same tree.
+        for url in (DEPLOYMENTS_RAW, DEPLOYMENTS_APPS_INDEX):
+            assert REPOSITORY in url
+        assert f"/{BRANCH}/apps/" in DEPLOYMENTS_RAW
+        assert f"/contents/apps?ref={BRANCH}" in DEPLOYMENTS_APPS_INDEX
+
+    def test_only_the_listing_spends_the_api_budget(self, tmp_path):
+        # The token is sent to api.github.com alone, and that host is the one
+        # with an hourly limit. Every per-app file is raw.
+        assert DEPLOYMENTS_APPS_INDEX.startswith("https://api.github.com/")
+        jobs = _plan_app_fetches(
+            [_comp("svc", identifiers={"deployment_app": "gandalf"})], tmp_path
+        )
+        assert all(
+            url.startswith("https://raw.githubusercontent.com/") for url, _ in jobs
+        )
+
+    def test_a_recorded_app_gets_its_app_yaml_and_every_level(self, tmp_path):
+        jobs = _plan_app_fetches(
+            [_comp("svc", identifiers={"deployment_app": "gandalf"})], tmp_path
+        )
+        assert [destination for _, destination in jobs] == [
+            deployment_file_path(tmp_path, "gandalf", name)
+            for name in ("app.yaml", "values-ci.yaml", "values-test.yaml",
+                         "values-prod.yaml")
+        ]
+        assert jobs[1][0].endswith("/main/apps/gandalf/values-ci.yaml")
+
+    def test_an_app_shared_by_components_is_fetched_once(self, tmp_path):
+        shepherds = [
+            _comp(cid, identifiers={"deployment_app": "shepherd"})
+            for cid in ("shepherd-arax", "shepherd-bte", "shepherd-aragorn")
+        ]
+        assert len(_plan_app_fetches(shepherds, tmp_path)) == len(APP_FILES)
+
+    def test_a_component_with_no_app_plans_nothing(self, tmp_path):
+        assert _plan_app_fetches([_comp("svc")], tmp_path) == []
+        # Recording a chart is not recording an app.
+        charted = _comp("svc", identifiers={"helm_chart": "gandalf"})
+        assert _plan_app_fetches([charted], tmp_path) == []
+
+    def test_a_name_that_would_leave_the_cache_plans_nothing(self, tmp_path):
+        # The schema refuses these in a real file; this is the second lock.
+        odd = _comp("svc", identifiers={"deployment_app": ["../../x", "a/b", "ok"]})
+        jobs = _plan_app_fetches([odd], tmp_path)
+        assert {destination.parent.name for _, destination in jobs} == {"ok"}
+
+
+class TestAppsIndex:
+    """One call lists every app in translator-deployments; the rest is raw."""
+
+    def test_every_directory_gets_an_app_yaml_and_nothing_else(self, tmp_path):
+        # An unrecorded app's values files are never cached: nothing shows
+        # its pins, and they hold a level's whole environment configuration.
+        _Probes(tmp_path).apps_index(["gandalf", "jaeger"])
+        jobs = _plan_index_app_fetches(tmp_path)
+        assert [destination for _, destination in jobs] == [
+            deployment_file_path(tmp_path, "gandalf", "app.yaml"),
+            deployment_file_path(tmp_path, "jaeger", "app.yaml"),
+        ]
+        assert jobs[0][0].endswith("/main/apps/gandalf/app.yaml")
+
+    def test_a_recorded_app_is_not_planned_twice(self, tmp_path):
+        _Probes(tmp_path).apps_index(["gandalf", "jaeger"])
+        recorded = _plan_app_fetches(
+            [_comp("svc", identifiers={"deployment_app": "gandalf"})], tmp_path
+        )
+        jobs = _plan_index_app_fetches(tmp_path, [d for _, d in recorded])
+        assert [d.parent.name for _, d in jobs] == ["jaeger"]
+
+    def test_a_file_in_apps_is_not_an_app(self, tmp_path):
+        _Probes(tmp_path).apps_index(entries=[
+            {"name": "README.md", "type": "file"},
+            {"name": "gandalf", "type": "dir"},
+        ])
+        assert [d.parent.name for _, d in _plan_index_app_fetches(tmp_path)] == [
+            "gandalf"
+        ]
+
+    def test_no_listing_plans_nothing(self, tmp_path):
+        assert _plan_index_app_fetches(tmp_path) == []
+
+    def test_a_listing_of_the_wrong_shape_plans_nothing(self, tmp_path):
+        for body in ({"message": "API rate limit exceeded"}, "nope"):
+            _Probes(tmp_path).apps_index(entries=body)
+            assert _plan_index_app_fetches(tmp_path) == []
+
+    def test_sync_fetches_the_listing_then_the_apps_it_names(self, tmp_path):
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+            DEPLOYMENTS_APPS_INDEX: (200, json.dumps(
+                [{"name": "gandalf", "type": "dir"}]).encode()),
+        })
+        sync([_comp("svc")], tmp_path, fetcher=fetcher, max_age=0)
+        assert DEPLOYMENTS_APPS_INDEX in fetcher.urls
+        wanted = [u for u in fetcher.urls if "/translator-deployments/" in u
+                  and "raw.githubusercontent.com" in u]
+        assert wanted == [DEPLOYMENTS_RAW.format(app="gandalf", file="app.yaml")]
+
+    def test_a_recorded_app_is_fetched_without_the_listing(self, tmp_path):
+        # A throttled listing must not cost the page a record somebody
+        # wrote down: the recorded app's files wait on nothing.
+        fetcher = FakeFetcher(
+            {SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+             DEPLOYMENTS_RAW.format(app="gandalf", file="app.yaml"): (
+                 200, b"chart: oci://x/gandalf\n")},
+            default=(403, b'{"message": "API rate limit exceeded"}'),
+        )
+        component = _comp("svc", identifiers={"deployment_app": "gandalf"})
+        sync([component], tmp_path, fetcher=fetcher, max_age=0)
+        assert deployment_file_path(tmp_path, "gandalf", "app.yaml").read_text() == (
+            "chart: oci://x/gandalf\n"
+        )
+        # A failed fetch writes no body, so the listing is absent, not wrong.
+        assert not deployment_apps_index_path(tmp_path).exists()
+
+
+class TestTheAppSummary:
+    """What a sync says about translator-deployments, and what it suggests."""
+
+    GANDALF = json.dumps({
+        "chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+        "images": [{"repo": "ranking-agent/gandalf",
+                    "image": "ghcr.io/ranking-agent/gandalf"}],
+    }).encode()
+
+    def _sync(self, tmp_path, components, apps, files=None, index=None):
+        lines: list[str] = []
+        listing = index if index is not None else (
+            200, json.dumps([{"name": a, "type": "dir"} for a in apps]).encode())
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+            DEPLOYMENTS_APPS_INDEX: listing,
+            **{DEPLOYMENTS_RAW.format(app=app, file="app.yaml"): (200, body)
+               for app, body in (files or {}).items()},
+        })
+        sync(components, tmp_path, fetcher=fetcher, max_age=0, echo=lines.append)
+        return [line for line in lines if "translator-deployments" in line
+                and not line.startswith("Fetching")]
+
+    def test_all_three_lines_at_zero(self, tmp_path):
+        assert self._sync(tmp_path, [_comp("svc")], []) == [
+            "Apps in translator-deployments: 0; recorded by component files: 0",
+            "translator-deployments apps no component file records: 0",
+            "Apps recorded in component files but not in translator-deployments: 0",
+        ]
+
+    def test_a_recorded_app_is_counted_and_not_suggested(self, tmp_path):
+        component = _comp("svc", identifiers={"deployment_app": "gandalf"})
+        lines = self._sync(tmp_path, [component], ["gandalf"])
+        assert lines[0] == (
+            "Apps in translator-deployments: 1; recorded by component files: 1")
+        assert lines[1].endswith(": 0")
+
+    def test_an_unrecorded_app_is_named_beside_the_component_it_looks_like(
+        self, tmp_path
+    ):
+        # The nudge: this component has moved, add one line to its file.
+        component = _comp("dogpark-tier-0", repositories=[
+            {"url": "https://github.com/ranking-agent/gandalf", "role": "source"}])
+        lines = self._sync(tmp_path, [component], ["gandalf", "mystery"],
+                           files={"gandalf": self.GANDALF})
+        assert lines[1] == (
+            "translator-deployments apps no component file records: 2 "
+            "(gandalf → dogpark-tier-0 (strong: image repository: "
+            "ranking-agent/gandalf, dogpark-tier-0's source repository); "
+            "mystery → no component suggested)"
+        )
+
+    def test_a_name_match_is_marked_as_only_a_suggestion(self, tmp_path):
+        component = _comp("jaeger", identifiers={"helm_chart": ["jaeger", "jaeger_v2"]})
+        lines = self._sync(tmp_path, [component], ["jaeger"])
+        assert "jaeger → jaeger (suggested: chart name:" in lines[1]
+
+    def test_a_recorded_app_missing_upstream_is_named(self, tmp_path):
+        component = _comp("svc", identifiers={"deployment_app": "gone"})
+        lines = self._sync(tmp_path, [component], ["gandalf"])
+        assert lines[2] == (
+            "Apps recorded in component files but not in translator-deployments: "
+            "1 (gone)"
+        )
+
+    def test_without_a_listing_nothing_is_judged(self, tmp_path):
+        # "Not checked", never "no apps": the second would name every
+        # recorded app as gone on the day GitHub throttles one call.
+        component = _comp("svc", identifiers={"deployment_app": "gandalf"})
+        for index in ((403, b'{"message": "API rate limit exceeded"}'),
+                      (200, b'{"message": "API rate limit exceeded"}')):
+            lines = self._sync(tmp_path / str(index[0]), [component], [],
+                               index=index)
+            assert lines == [
+                ("Apps in translator-deployments: not checked, "
+                 "no apps listing was read")
+            ]
+
+    def test_an_unrecorded_app_does_not_fail_the_run(self, tmp_path):
+        lines: list[str] = []
+        fetcher = FakeFetcher({
+            SMARTAPI_QUERY: (200, json.dumps({"hits": []}).encode()),
+            DEPLOYMENTS_APPS_INDEX: (200, json.dumps(
+                [{"name": "brand-new", "type": "dir"}]).encode()),
+            DEPLOYMENTS_RAW.format(app="brand-new", file="app.yaml"): (
+                200, b"- not\n- a mapping\n"),
+        })
+        report = sync([_comp("svc")], tmp_path, fetcher=fetcher, max_age=0,
+                      echo=lines.append)
+        assert report.finished_at
+        assert any("brand-new → no component suggested" in line for line in lines)
 
 
 class TestChartCommits:
@@ -689,8 +911,9 @@ class TestThrottling:
             f for f in report.fetches
             if f.status == 403 and f.url.startswith("https://api.github.com/")
         ]
-        # The index, the commit, the repository description and the releases.
-        assert len(throttled) == 4
+        # The chart index, the commit, the repository description, the
+        # releases and the translator-deployments apps listing.
+        assert len(throttled) == 5
         assert any("rate-limited" in line for line in lines)
         assert report.finished_at  # and none of it failed the run
 

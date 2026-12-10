@@ -10,8 +10,11 @@ import json
 
 from translator_diagram.charts import CHART_META_FILES
 from translator_diagram.components import ComponentFile, Deployment, parse_component
+from translator_diagram.deployment_records import APP_FILES
 from translator_diagram.files import (
     chart_commit_path,
+    deployment_apps_index_path,
+    deployment_file_path,
     derived_path,
     endpoint_key,
     endpoint_path,
@@ -179,6 +182,24 @@ class _Probes:
             {"name": name, "type": "dir"} for name in names or []
         ]
         self._write(helm_index_path(self.root), listing)
+        return self
+
+    def apps_index(self, names=None, *, entries=None):
+        """The translator-deployments apps/ listing: directories by name, or
+        raw entries (a dict is the throttled-object case)."""
+        listing = entries if entries is not None else [
+            {"name": name, "type": "dir"} for name in names or []
+        ]
+        self._write(deployment_apps_index_path(self.root), listing)
+        return self
+
+    def deployment_app(self, name, *, app=None, **levels):
+        """One app's cached files: `app` is its app.yaml, and `ci`, `test` and
+        `prod` are that level's values file. A str is written verbatim (YAML),
+        anything else is dumped as JSON, which is YAML too."""
+        for key, text in (("app", app), *levels.items()):
+            if text is not None:
+                self._write(deployment_file_path(self.root, name, APP_FILES[key]), text)
         return self
 
     def releases(self, repo, entries):
