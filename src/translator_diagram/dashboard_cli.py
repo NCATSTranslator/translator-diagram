@@ -7,6 +7,7 @@ means you can rebuild the page a hundred times against one sync.
 Nothing imports this module, in either direction — same rule as cli.py.
 """
 
+import json
 import subprocess
 import sys
 import time
@@ -27,6 +28,9 @@ DEFAULT_COMPONENTS = Path("catalog/components")
 DEFAULT_UNKNOWN = Path("catalog/unknown.yaml")
 DEFAULT_SYNC_DIR = Path("data/sync")
 DEFAULT_OUTPUT_DIR = Path("data/dashboard")
+# A full build gets its own directory, so it cannot overwrite the publishable
+# one and then be served, zipped or shared from the place people look for it.
+PRIVATE_OUTPUT_DIR = Path("data/dashboard-private")
 
 
 def _load(components_dir: Path):
@@ -124,8 +128,9 @@ def sync_main(components_dir, unknown_path, output_dir, max_age, force, workers)
               default=DEFAULT_SYNC_DIR, show_default=True,
               help="Cache written by sync-components.")
 @click.option("--output-dir", type=click.Path(path_type=Path),
-              default=DEFAULT_OUTPUT_DIR, show_default=True,
-              help="Where to write index.html and overview.json.")
+              help="Where to write index.html and overview.json. "
+                   f"[default: {DEFAULT_OUTPUT_DIR}, or {PRIVATE_OUTPUT_DIR} "
+                   "with --include-private]")
 @click.option("--include-private", is_flag=True,
               help="Skip config/privacy.yaml and build the full page. For "
                    "local use: the result is not safe to publish.")
@@ -141,6 +146,9 @@ def build_main(components_dir, sync_dir, output_dir, include_private, watch):
     rather than publishing it, and the workflow that publishes passes no flag
     at all, so it cannot regress into a full build by being edited.
     """
+    # Before --watch, which needs the directory to skip its own output.
+    if output_dir is None:
+        output_dir = PRIVATE_OUTPUT_DIR if include_private else DEFAULT_OUTPUT_DIR
     if watch:
         _watch(components_dir, sync_dir, output_dir, include_private)
         return
@@ -195,6 +203,8 @@ def build_main(components_dir, sync_dir, output_dir, include_private, watch):
     click.echo(f"Wrote {json_path}")
     click.echo(f"Wrote {html_path}")
     _warn_about_leftovers(output_dir, {html_path, json_path})
+    if output_dir.resolve() != DEFAULT_OUTPUT_DIR.resolve():
+        _warn_about_full_build_in(DEFAULT_OUTPUT_DIR)
 
 
 def _watch(components_dir: Path, sync_dir: Path, output_dir: Path,
@@ -290,5 +300,33 @@ def _warn_about_leftovers(output_dir: Path, written: set[Path]) -> None:
         click.echo(
             f"Also in {output_dir}, not written by this build: {shown}. "
             "A preview served from there serves them too.",
+            err=True,
+        )
+
+
+def _warn_about_full_build_in(directory: Path) -> None:
+    """Say so when the publishable directory holds a full build.
+
+    A full build has gone to its own directory only since the full_build key
+    existed; before, --include-private wrote over data/dashboard/, and a
+    checkout that has only made full builds since still has that page there,
+    with no banner, under the plain title. A payload with neither key is read
+    as one: every build since privacy.yaml stopped being empty carries
+    "redacted", so only a full build, or a build from before any policy,
+    lacks both. Checked from a build into any other directory, since that is
+    the build that leaves data/dashboard/ alone.
+    """
+    try:
+        payload = json.loads((directory / "overview.json").read_text())
+    except (OSError, ValueError):
+        return
+    if not isinstance(payload, dict):
+        return
+    unlabelled = "full_build" not in payload and "redacted" not in payload
+    if payload.get("full_build") is True or unlabelled:
+        click.echo(
+            f"{directory} holds a full build"
+            + (", from before the page said so" if unlabelled else "")
+            + ". Run a plain build-dashboard before serving or sharing it.",
             err=True,
         )

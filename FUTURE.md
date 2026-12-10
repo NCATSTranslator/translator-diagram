@@ -273,4 +273,3 @@ itself, and only the owner upstream can fix it:
   (`ANSWER-APPRAISER`, `STRIDER-DEV`), processing steps report as services,
   and case alone separates `ARAX` from `arax`.
   ([survey](docs/metadata-sources.md#service-names-are-not-component-names))
-- **The Jaeger query API may be open to the public** — [#44](https://github.com/NCATSTranslator/translator-diagram/issues/44).

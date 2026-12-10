@@ -44,6 +44,11 @@ rest. Build to a directory of your own while a `build-dashboard --watch` is
 running: the watcher rewrites `data/dashboard/` with the published policy on
 every code change, and a shot of it is a shot of that build.
 
+A plain build never shows the full-build banner (`.fullbuild`, at the top of
+every view). To look at it, shoot a full build:
+`uv run build-dashboard --include-private` writes `data/dashboard-private/`,
+and `--build-dir data/dashboard-private` shoots it.
+
 To compare two builds, shoot each with its own `--out` and
 `diff -rq data/shots/before data/shots/after`; the same `--out` overwrites the
 first run. The page's clock is frozen at the build's sync, so a shot's ages and
