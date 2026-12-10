@@ -69,7 +69,9 @@ ALLOWED = {
     # resolves one cell from it; rows assembles one component's row;
     # dashboard assembles the payload and renders the page. Splitting it this
     # way is what keeps any one of them small enough to hold in a head.
-    "synced_data": {"charts", "components", "files", "payload_details"},
+    "synced_data": {
+        "charts", "components", "deployment_records", "files", "payload_details",
+    },
     "stages": {"components", "files", "flow"},
     "cells": {
         "charts", "components", "deployments", "files", "payload_details", "synced_data",

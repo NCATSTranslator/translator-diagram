@@ -25,9 +25,11 @@ from typing import Any
 
 from .charts import chart_dirs, chart_meta
 from .components import OTEL_ENVIRONMENTS, Deployment
+from .deployment_records import LEVELS, app_meta, app_record, level_pins, safe_app_name
 from .files import (
     chart_commit_path,
     confirmed_hosts,
+    deployment_file_path,
     derived_path,
     endpoint_key,
     endpoint_path,
@@ -276,6 +278,44 @@ class SyncedData:
             return _commit_facts(first)
 
         return self._once(("commit", chart), load)
+
+    def deployment_app(self, app: str) -> dict[str, Any] | None:
+        """What translator-deployments records for one app, or None.
+
+        `{"record": ..., "pins": {level: ...}}`: the record is what the page
+        may say about the app (`deployment_records.app_record`), and each
+        level's pins are the chart version and image tags its values file
+        pins, or None where that file was not cached or could not be read.
+        None altogether when there is no readable `app.yaml`.
+
+        The values files are parsed and reduced in here, and only the reduced
+        form is kept or returned. No method of this class hands out a values
+        document, so nothing downstream can come to read more of one than
+        `level_pins` allows.
+
+        Like a chart, and unlike an endpoint body, this is not gated on this
+        run's manifest: a record makes no claim about what is running right
+        now, so a cached one outlives a run that GitHub throttled.
+        """
+        if not safe_app_name(app):
+            return None
+
+        def load() -> dict[str, Any] | None:
+            meta = app_meta(
+                lambda name, file: read_yaml(
+                    deployment_file_path(self.root, name, file)
+                ),
+                app,
+            )
+            record = app_record(app, meta["app"])
+            if record is None:
+                return None
+            return {
+                "record": record,
+                "pins": {level: level_pins(meta["app"], meta[level]) for level in LEVELS},
+            }
+
+        return self._once(("deployment", app), load)
 
     def repo_meta(self, repo: str | None) -> dict[str, Any] | None:
         """One `owner/name` repository's own document, as GitHub returned it."""

@@ -76,6 +76,95 @@ class TestStaleBodies:
         assert self._cell(synced)["version"] == "1.5.4"
 
 
+GANDALF_APP = {
+    "chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+    "namespace": "zz-namespace",
+    "images": [{"repo": "ranking-agent/gandalf",
+                "image": "ghcr.io/ranking-agent/gandalf",
+                "tagPath": ".image.gandalf.tag"}],
+}
+
+
+class TestDeploymentApp:
+    """One translator-deployments app, reduced to what the page may say."""
+
+    def _values(self, chart_version, tag):
+        return {
+            "chartVersion": chart_version,
+            "image": {"gandalf": {"tag": tag, "repository": "zz-repository"}},
+            "ingress": {"host": "zz-host.example.org"},
+            "resources": {"requests": {"memory": "zz-memory"}},
+        }
+
+    def test_the_record_and_each_levels_pins(self, tmp_path):
+        synced = _Probes(tmp_path).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=self._values("0.3.0", "2.3.1"),
+            test=self._values("0.2.0", "2.3.1"), prod=self._values("0.2.0", "2.3.0"),
+        ).build()
+        found = synced.deployment_app("gandalf")
+        assert found["record"] == {
+            "app": "gandalf",
+            "chart": "oci://ghcr.io/ranking-agent/charts/gandalf",
+            "release": None,
+            "source_url": ("https://github.com/NCATSTranslator/translator-deployments"
+                           "/tree/main/apps/gandalf"),
+        }
+        assert list(found["pins"]) == ["ci", "test", "prod"]
+        assert found["pins"]["ci"]["chart_version"] == "0.3.0"
+        assert found["pins"]["prod"]["images"] == [
+            {"image": "ghcr.io/ranking-agent/gandalf", "tag": "2.3.0", "problem": None}
+        ]
+
+    def test_nothing_else_from_the_files_is_kept(self, tmp_path):
+        # Not in what is returned, and not in what the reader holds on to:
+        # the values documents are reduced as they are read.
+        synced = _Probes(tmp_path).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=self._values("0.3.0", "2.3.1"),
+        ).build()
+        synced.deployment_app("gandalf")
+        assert "zz-" not in json.dumps(synced.deployment_app("gandalf"))
+        assert "zz-" not in json.dumps(
+            {" ".join(key): value for key, value in synced._memo.items()},
+            default=str,
+        )
+
+    def test_a_level_with_no_readable_file_pins_nothing(self, tmp_path):
+        synced = _Probes(tmp_path).deployment_app(
+            "gandalf", app=GANDALF_APP, ci=self._values("0.3.0", "2.3.1"),
+            test="- a list\n- not a mapping\n",
+        ).build()
+        pins = synced.deployment_app("gandalf")["pins"]
+        assert pins["ci"] is not None
+        assert pins["test"] is None and pins["prod"] is None
+
+    def test_an_app_with_no_readable_app_yaml_has_no_record(self, tmp_path):
+        probes = _Probes(tmp_path)
+        probes.deployment_app("no-chart", app={"namespace": "sri"})
+        probes.deployment_app("broken", app="chart: [unclosed\n")
+        probes.deployment_app("values-only", ci=self._values("1", "2"))
+        synced = probes.build()
+        for app in ("no-chart", "broken", "values-only", "never-fetched"):
+            assert synced.deployment_app(app) is None
+
+    def test_a_name_that_is_not_a_directory_name_reads_nothing(self, tmp_path):
+        # The planner never fetches one; this keeps a read from leaving the
+        # cache directory whatever a component file says.
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "app.yaml").write_text("chart: oci://x/outside\n")
+        synced = _Probes(tmp_path / "sync").build()
+        for name in ("../../outside", "..", "a/b", "", None):
+            assert synced.deployment_app(name) is None
+
+    def test_a_cached_record_outlives_a_run_that_could_not_fetch_it(self, tmp_path):
+        # Not gated on the manifest, like a chart: a record says nothing
+        # about what is running right now, so a throttled run should not
+        # empty the page of what an earlier run read.
+        probes = _Probes(tmp_path).deployment_app("gandalf", app=GANDALF_APP)
+        probes._record("deployments/apps/gandalf/app.yaml", 403)
+        assert probes.build().deployment_app("gandalf")["record"]["app"] == "gandalf"
+
+
 class TestChartCommit:
     """When a chart directory last changed — the intent to deploy, dated."""
 
