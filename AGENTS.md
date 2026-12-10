@@ -51,6 +51,10 @@ entries are there because someone already tried the obvious thing.
 - **Report what you saw; don't call a picture or a page good.** Render and
   look as *Checking your work* in `CONTRIBUTING.md` says, then say what
   changed and what you saw: whether it *reads* well is the operator's call.
+- **Let a check's exit status show.** `uv run rumdl check . | tail -1`
+  succeeds when the lint fails, because a pipeline reports its last command,
+  and a commit was pushed with `rumdl` failing that way. Run each check
+  unpiped, or under `set -o pipefail`.
 - **The commands are a person's tools first.** You will run
   `generate-diagram`, `sync-components` and `build-dashboard` as checks, but
   they must stay easy to run by hand.
