@@ -430,6 +430,17 @@ test("a level whose values file was not read is a column that says so", (t) => {
   assert.match(html, /not pinned/);
 });
 
+test("a level the page has no environment for still gets its column, after the ones it knows", (t) => {
+  // The levels are the record's own. If translator-deployments adds one, it
+  // shows up here without an edit, rather than being dropped unseen.
+  bootWith(t);
+  const html = deploymentPanel({ ...MOVED,
+    deployment_pins: [{ staging: pinsAt("0.4.0", "2.4.0"), prod: pinsAt("0.2.0", "2.3.1"),
+      ci: pinsAt("0.3.0", "2.3.1") }] });
+  assert.match(html, /<th><\/th><th>ci<\/th><th>prod<\/th><th>staging<\/th>/);
+  assert.match(html, /0\.4\.0/);
+});
+
 test("an app the sync could not read is named, with no block to vouch for it", (t) => {
   bootWith(t);
   const unread = deploymentPanel({ id: "svc", deployment_apps: ["typo"], deployment_records: [] });
