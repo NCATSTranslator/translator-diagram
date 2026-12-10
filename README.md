@@ -281,9 +281,11 @@ things it reports are the answer:
 
 - **Where each version came from.** A version is read from the live OpenAPI
   document where possible, then `/status`, then the registered SmartAPI copy,
-  then the Helm chart — and each cell says which, so "is OpenAPI a good enough
-  source?" has a number rather than an opinion. Both live sources come before
-  the registry, because a registration is a copy somebody filed by hand.
+  then the Helm chart (in a local `--include-private` build only: the
+  published page withholds chart versions) — and each cell says which, so "is
+  OpenAPI a good enough source?" has a number rather than an opinion. Both
+  live sources come before the registry, because a registration is a copy
+  somebody filed by hand.
 - **Which environments disagree.** A version in the minority for its component
   is tinted amber and marked ≠, so drift between dev, ci, test and prod is
   visible without reading every cell. A version copied from the registry or
@@ -349,10 +351,11 @@ gh run download "$id" --name dashboard --dir data/pages-preview
 
 `build-dashboard` withholds what [`config/privacy.yaml`](config/privacy.yaml)
 names — today the tracing console, the internal test rig, and the container
-image tags that would turn the version grid into a CVE-matching inventory.
-`--include-private` builds the full picture for local use. Helm chart
-`appVersion` and other chart metadata stay in the published build; only image
-tags are redacted.
+image tags and Helm chart version numbers (the chart's version, its
+`appVersion` and its subcharts' versions) that would turn the version grid into
+a CVE-matching inventory. `--include-private` builds the full picture for
+local use. The versions read from live endpoints stay in the published build,
+as do each chart's name, description, services and ingress hosts.
 
 Redaction is the default so that a forgotten flag costs information rather than
 publishing it, and the file is data rather than code so that the people who

@@ -35,10 +35,11 @@ components:
 # view says "withheld" there rather than "checked: none".
 #
 # Some fields carry the same fact as others, and withholding one withholds them
-# all: naming `helm_chart` or `chart_names` empties both, and `helm_charts`
-# and `helm_status` too, since the chart's name, or just that one exists,
-# would otherwise still be on the page. Name only the field you mean; the full list
-# is ALSO_WITHHELD in src/translator_diagram/privacy.py.
+# all: naming `helm_chart` or `chart_names` empties both, and `helm_charts`,
+# `helm_chart_versions` and `helm_status` too, since the chart's name, or just
+# that one exists, would otherwise still be on the page; `helm_version` and
+# `helm_chart_versions` each empty the other. Name only the field you mean; the
+# full list is ALSO_WITHHELD in src/translator_diagram/privacy.py.
 fields:
   - name: helm_images
     reason: >-
@@ -50,15 +51,24 @@ fields:
       which are not read at all (payload_details.py says why);
       tests/test_payload_details.py scans every cached chart's real output to
       keep it that way.
+  - name: helm_chart_versions
+    reason: >-
+      Each chart's version, its appVersion and its subcharts' versions
+      (Bitnami's redis 17.9.3, which maps closely onto the Redis release it
+      ships). Version numbers are what a CVE feed is matched on, so they go
+      with the image tags. This also empties `helm_version`, the first chart's
+      appVersion, and any cell whose version was read from a chart rather
+      than a live endpoint (privacy.ALSO_WITHHELD, FIELD_VERSION_SOURCES).
+      Kept by --include-private, where they are what tells you what a chart
+      says should be deployed, and what a local check across every Translator
+      chart for known vulnerabilities would read (#129).
 
-# `helm_version` was withheld here until the side drawer (now the Component
-# view) was built, and is not any more. The chart's appVersion is a claim about what *should* be deployed, it
-# is public in helxplatform/translator-devops, and it is not where the image
-# tags come from — so withholding it emptied that field on the six published
-# rows that record a chart while protecting nothing, and would have blanked any
-# cell whose version came from one. privacy.FIELD_VERSION_SOURCES narrowed at
-# the same time: only a field a cell actually read its version from belongs in
-# that map, which `helm_images` never was.
+# Every version number above is one click away, through the Helm section's
+# "Chart source" link to helxplatform/translator-devops: this is reach, not
+# secrecy (see the top of this file). It rests on translator-devops being
+# public. If it ever goes private, the chart names, ingress hosts and source
+# links the page still publishes (`helm_charts`, below) need the same question
+# asked again, since the page would then be the only public copy.
 
 # Per-environment cell fields, emptied in the cells and in the component file's
 # `environments` block alike. None today. The candidates if the health
@@ -83,8 +93,9 @@ environment_fields: []
 #                      claim checkable by the reader.
 #   helm_charts        What each chart says should run. Read from
 #                      helxplatform/translator-devops, which is public, and it
-#                      names services and hosts and nothing more: no image to
-#                      match a CVE against, and no size to aim at.
+#                      names services and hosts and nothing more: no image or
+#                      version to match a CVE against, and no size to aim at.
+#                      Revisit if translator-devops goes private (above).
 #   helm_charts[].ingress_hosts
 #                      Chart *defaults*, not what ITRB deploys with, and
 #                      labelled as such wherever they are shown. The

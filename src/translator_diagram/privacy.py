@@ -2,8 +2,8 @@
 
 The page reports live facts about running infrastructure, and a few of those
 are things we would rather not hand to a search engine: the tracing console,
-the internal test rig, the container image tags that turn the version grid into
-a CVE-matching exercise. This module drops them.
+the internal test rig, the container image tags and chart version numbers that
+turn the version grid into a CVE-matching exercise. This module drops them.
 
 **This is reach, not secrecy, and the difference matters.** Everything here is
 read from public services, this repository is public, and `config/privacy.yaml`
@@ -73,22 +73,25 @@ in the policy. Only a field a cell actually read its value from belongs here.
 
 
 ALSO_WITHHELD = {
-    "helm_chart": ("chart_names", "helm_charts", "helm_status"),
-    "chart_names": ("helm_chart", "helm_charts", "helm_status"),
+    "helm_chart": ("chart_names", "helm_charts", "helm_chart_versions", "helm_status"),
+    "chart_names": ("helm_chart", "helm_charts", "helm_chart_versions", "helm_status"),
+    "helm_version": ("helm_chart_versions",),
+    "helm_chart_versions": ("helm_version",),
 }
 """Fields withheld together: read each entry as "withholding the key also
 withholds every field in its value".
 
 So `- name: helm_chart` under `fields:` in `config/privacy.yaml` empties
-`helm_chart`, and then `chart_names`, `helm_charts` and `helm_status` as
-well, on every kept row and, where the component file says the same thing,
+`helm_chart`, and then `chart_names`, `helm_charts`, `helm_chart_versions` and
+`helm_status` as well, on every kept row and, where the component file says the same thing,
 in the row's `recorded` copy of it. The policy file still lists only
 `helm_chart`, and so does the page's note on what was withheld
 (`Report.fields`).
 
 Why these: a component's chart names are on the row three times over.
 `helm_chart` is the first of `chart_names`, and each `helm_charts` block
-names its chart and links its directory. `helm_status` names none of them,
+names its chart and links its directory. `helm_chart_versions` names none,
+but has one entry per chart, so it says how many there are. `helm_status` names none of them,
 but its `recorded` says a chart exists, and the Helm column, its tooltip, the
 `no-helm` view and the sync panel's share all show that. Withholding one of
 the names and leaving the rest would publish the fact the policy withheld.
@@ -97,6 +100,11 @@ An emptied `helm_status` is null, which the page shows as withheld
 
 It goes one way only. `helm_charts` (the detail blocks) and `helm_status`
 are not keys here, so either can be withheld alone and leave the names.
+
+`helm_version` is the first chart's `appVersion`, which `helm_chart_versions`
+carries again beside every other version number the charts give, so each
+withholds the other. Through `FIELD_VERSION_SOURCES` either one also blanks a
+cell whose version came from the chart.
 
 Add an entry for a new row field that repeats another field, or is computed
 from one. `tests/test_privacy.py` catches a file value left behind by looking
@@ -309,9 +317,12 @@ def apply(
     withheld_ids = set(policy.component_ids)
     folded = {name.lower() for name in withheld_ids}
     patterns = patterns_for(policy)
+    # Over the fields ALSO_WITHHELD adds as well as those the policy names:
+    # withholding `helm_chart_versions` empties `helm_version`, and the cells
+    # that read their version from it must go with it.
     withheld_sources = {
         FIELD_VERSION_SOURCES[name]
-        for name in policy.field_names
+        for name in _withheld_fields(policy.field_names)
         if name in FIELD_VERSION_SOURCES
     }
     kept = [row for row in rows if row.get("id") not in withheld_ids]
