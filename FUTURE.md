@@ -179,13 +179,16 @@ build, the chart version and image tags each of ci, test and prod pins.
 describes the repository, and `deployment_records.py` is the code that reads
 it. What is left, roughly in the order it becomes useful:
 
-1. **Show how far the move has got.** `config_home` on every row says
-   `devops`, `both`, `deployments` or nothing. A view over it, and a count
+1. **Show how far the move has got**
+   ([#132](https://github.com/NCATSTranslator/translator-diagram/issues/132)).
+   `config_home` on every row says `devops`, `both`, `deployments` or
+   nothing. A view over it, and a count
    beside the other shares, would list the components that have moved, the
    ones in both, and the ones still to start.
-2. **Compare the pins with what is running.** A level's pinned image tag
-   beside the version that level's deployment reports is the check that the
-   new repository describes the clusters as they are, which is what ITRB
+2. **Compare the pins with what is running**
+   ([#133](https://github.com/NCATSTranslator/translator-diagram/issues/133)).
+   A level's pinned image tag beside the version that level's deployment
+   reports is the check that the new repository describes the clusters as they are, which is what ITRB
    has to be convinced of. The values files also hold each level's ingress
    host, which the git-crypt-encrypted files in translator-devops never
    gave us; `level_pins` deliberately does not read it today, and reading
@@ -194,9 +197,10 @@ it. What is left, roughly in the order it becomes useful:
 3. **Show what is waiting to be promoted.** ci ahead of test, or test ahead
    of prod, is a deployment window's work list
    ([#125](https://github.com/NCATSTranslator/translator-diagram/issues/125)).
-4. **Read the chart itself.** A moved component's chart is an OCI artifact
-   in its own repository's registry, so the chart description and
-   dependencies the Helm section shows for a translator-devops chart have
+4. **Read the chart itself**
+   ([#131](https://github.com/NCATSTranslator/translator-diagram/issues/131)).
+   A moved component's chart is an OCI artifact in its own repository's
+   registry, so the chart description and dependencies the Helm section shows for a translator-devops chart have
    no source yet. Pulling `Chart.yaml` out of the registry at the pinned
    version needs an anonymous token, a manifest and a layer, and `app.yaml`
    does not say where the chart's source is.
@@ -205,15 +209,20 @@ it. What is left, roughly in the order it becomes useful:
    chart's last commit dates all of them at once
    ([#23](https://github.com/NCATSTranslator/translator-diagram/issues/23)).
    One GitHub API call per app and level.
-6. **Link a component that has not moved to its questionnaire.** The
-   repository's `deployment-questionnaire` issues say where each remaining
+6. **Link a component that has not moved to its questionnaire**
+   ([#136](https://github.com/NCATSTranslator/translator-diagram/issues/136)).
+   The repository's `deployment-questionnaire` issues say where each remaining
    component stands. Only the number, title, state and link belong here:
    the bodies carry account ids and internal endpoints.
-7. **When ITRB adopts it.** The pins become a version source (a tier in
+7. **When ITRB adopts it**
+   ([#134](https://github.com/NCATSTranslator/translator-diagram/issues/134)).
+   The pins become a version source (a tier in
    `cells.build_cell`, above the chart's `appVersion`), "proposed" and "not
    yet" come out of `deploymentRecord` in `web/core.js`, and whether
    `deployment_pins` stays withheld is asked again.
-8. **When translator-devops is retired.** `helm_chart`, `helm_status`, the
+8. **When translator-devops is retired**
+   ([#135](https://github.com/NCATSTranslator/translator-diagram/issues/135)).
+   `helm_chart`, `helm_status`, the
    chart readers in `charts.py` and `payload_details.helm_detail`, and the
    `helm_charts:` section of `unknown.yaml` are deleted rather than kept as
    a fallback.
