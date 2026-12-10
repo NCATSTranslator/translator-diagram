@@ -98,6 +98,21 @@ class TestApply:
         # A version read from somewhere else is untouched.
         assert kept[0]["environments"]["prod"]["version"] == "2.0.0"
 
+    def test_a_data_axis_from_a_withheld_source_goes_with_it(self):
+        # The rule is the `_source` suffix, not a list of names, so the next
+        # axis added to cells.DATA_AXES is covered without this module
+        # importing it.
+        rows = [{
+            "id": "keep", "helm_version": "0.1.0",
+            "environments": {"ci": {
+                "deployed": True, "version": "1.0", "version_source": "openapi",
+                "babel": "2025sep1", "babel_source": "helm",
+            }},
+        }]
+        ci = apply(rows, _policy(fields=["helm_version"]))[0][0]["environments"]["ci"]
+        assert ci["babel"] is None and ci["babel_source"] is None
+        assert ci["version"] == "1.0"
+
     def test_nothing_happens_under_an_empty_policy(self):
         kept, report = apply(_rows(), Policy())
         assert [row["id"] for row in kept] == ["keep", "drop"]
@@ -341,8 +356,99 @@ class TestApply:
                 # `endpoints` paths, which are a row field of their own and
                 # say nothing about any one environment.
                 before -= {"zz23", "zz24"}
+            if field == "findings":
+                # Sentences the build wrote, one of which quotes a service name.
+                # Withholding the sentences does not withhold the identifier.
+                before -= {"zz15"}
             assert not [value for value in before if value in left], field
             verify({"rows": kept}, _policy(fields=[field]))
+
+    def test_row_fields_reading_one_file_key_are_withheld_together(self):
+        """Withholding the names and leaving `otel_presence` would publish
+        every one of them, as the Component view's Telemetry fact."""
+        rows = [
+            {
+                "id": "keep",
+                "otel_services": ["svc"],
+                "otel_presence": [{"service": "svc", "seen_in": ["ci"]}],
+                "helm_chart": "chart",
+                "chart_names": ["chart"],
+                "helm_charts": [{"chart": "chart"}],
+                "environments": {},
+            },
+        ]
+        kept, report = apply(rows, _policy(fields=["otel_services", "helm_chart"]))
+        assert kept[0]["otel_presence"] == []
+        assert kept[0]["chart_names"] == [] and kept[0]["helm_charts"] == []
+        # The page names what was asked for, not what came with it.
+        assert report.fields == ("otel_services", "helm_chart")
+
+    def test_a_finding_quoting_a_withheld_value_goes_too(self):
+        def finding(text):
+            return {"key": "k", "severity": "warning", "about": "row", "text": text}
+
+        rows = [
+            {
+                "id": "keep",
+                "otel_services": ["svc-name"],
+                "findings": [
+                    finding("telemetry name svc-name has been seen by no collector"),
+                    finding("hosted at ITRB with no chart in translator-devops"),
+                ],
+                "environments": {
+                    "ci": {
+                        "biolink": "4.2.1",
+                        "biolink_source": "status",
+                        "biolink_declared": "4.2.0",
+                        "findings": [finding("loads Biolink 4.2.1 but its API document declares 4.2.0")],
+                    },
+                    "prod": {"findings": [finding("serves a web page")]},
+                },
+            },
+        ]
+        kept, _ = apply(rows, _policy(fields=["otel_services"], environment_fields=["biolink"]))
+        row = kept[0]
+        assert [f["text"] for f in row["findings"]] == [
+            "hosted at ITRB with no chart in translator-devops"
+        ]
+        ci = row["environments"]["ci"]
+        # Absent when empty, as a finding list always is.
+        assert "findings" not in ci
+        assert (ci["biolink"], ci["biolink_source"], ci["biolink_declared"]) == (None, None, None)
+        assert row["environments"]["prod"]["findings"][0]["text"] == "serves a web page"
+
+    def test_data_release_goes_with_either_axis_and_takes_both(self):
+        def cell():
+            return {
+                "babel": "2025sep1", "biolink": "v4.2.0",
+                "data_release": "babel 2025sep1 · biolink v4.2.0",
+            }
+        for withheld, emptied in (
+            ("biolink", {"biolink", "data_release"}),
+            ("babel", {"babel", "data_release"}),
+            ("data_release", {"babel", "biolink", "data_release"}),
+        ):
+            rows = [{"id": "keep", "environments": {"ci": cell()}}]
+            kept, _ = apply(rows, _policy(environment_fields=[withheld]))
+            ci = kept[0]["environments"]["ci"]
+            assert {key for key, value in ci.items() if value is None} == emptied
+
+    def test_a_withheld_id_in_a_finding_is_scrubbed_not_fatal(self):
+        """`unreleased` quotes a repository's name, which is not ours to edit."""
+        rows = [
+            {
+                "id": "keep",
+                "environments": {
+                    "ci": {"findings": [{"text": "1.0 matches no release of org/jaeger"}]}
+                },
+            },
+            {"id": "jaeger", "environments": {}},
+        ]
+        kept, report = apply(rows, _policy(components=["jaeger"]))
+        text = kept[0]["environments"]["ci"]["findings"][0]["text"]
+        assert text == "1.0 matches no release of org/…"
+        assert report.mentions == 1
+        verify({"rows": kept}, _policy(components=["jaeger"]))
 
     def test_a_mention_in_free_text_is_scrubbed_and_counted(self):
         """Third-party prose we cannot edit at the source: a note, a registry
@@ -451,17 +557,87 @@ class TestWithholdingTheChartNames:
         assert row["helm_status"] is None
         assert "zz13" not in json.dumps(row)
 
-    def test_withholding_the_detail_blocks_keeps_the_names(self, tmp_path):
+    def test_withholding_the_detail_blocks_withholds_the_names(self, tmp_path):
+        # Each block names its chart, and the copy of the component file on
+        # the row already loses `helm_chart` here, so the table must too.
         kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_charts"]))
         row = kept[0]
-        assert row["helm_charts"] == []
+        assert row["helm_charts"] == [] and row["chart_names"] == []
+        assert row["helm_chart"] is None and row["helm_status"] is None
+        assert "zz13" not in json.dumps(row)
+
+    def test_withholding_the_status_alone_keeps_the_names(self, tmp_path):
+        kept, _ = apply([self._row(tmp_path)], _policy(fields=["helm_status"]))
+        row = kept[0]
+        assert row["helm_status"] is None
         assert row["chart_names"] == ["chart-zz13"]
-        assert row["helm_status"] == "recorded"
+
+    def test_withholding_the_names_drops_the_finding_that_there_is_none(self, tmp_path):
+        # ITRB hosts it and no chart claims it: `no-chart` says so in words,
+        # quoting nothing, and would say what the emptied helm_status did.
+        component = parse_component({"id": "svc", "name": "svc", "owner": "X"})
+        row = build_rows([component], _Probes(tmp_path).build(counts={}))[0]
+        assert row["helm_status"] == "none-in-devops"
+        assert [f["key"] for f in row["findings"]] == ["no-chart"]
+        kept, _ = apply([row], _policy(fields=["helm_chart"]))
+        assert kept[0]["helm_status"] is None
+        assert "findings" not in kept[0]
+
+    def test_the_finding_stays_when_the_status_does(self, tmp_path):
+        component = parse_component({"id": "svc", "name": "svc", "owner": "X"})
+        row = build_rows([component], _Probes(tmp_path).build(counts={}))[0]
+        kept, _ = apply([row], _policy(fields=["helm_images"]))
+        assert [f["key"] for f in kept[0]["findings"]] == ["no-chart"]
 
     def test_a_row_without_a_field_also_withheld_does_not_gain_it(self):
         kept, _ = apply([{"id": "keep", "helm_chart": "c", "environments": {}}],
                         _policy(fields=["helm_chart"]))
         assert kept[0] == {"id": "keep", "helm_chart": None, "environments": {}}
+
+
+class TestFindingsThatConclude:
+    """A finding that says what a field concludes without quoting it goes
+    when the field does: FINDINGS_CONCLUDING."""
+
+    def test_every_concluding_finding_is_one_the_build_makes(self):
+        from translator_diagram.cells import FINDINGS
+        from translator_diagram.privacy import FINDINGS_CONCLUDING
+        assert set(FINDINGS_CONCLUDING) <= set(FINDINGS)
+
+    def test_every_field_a_finding_concludes_from_is_one_the_build_writes(self, tmp_path):
+        # A renamed field would leave its entry naming nothing, and the
+        # finding published under a policy that withholds the new name.
+        from translator_diagram.privacy import FINDINGS_CONCLUDING
+        # Two flags are written only when true: `unregistered` for a ci the
+        # record does not list, `inferred` for a ci read off a server's words.
+        synced = _Probes(tmp_path).registry([
+            {"_id": "abc", "info": {"version": "1.0"},
+             "servers": [{"url": "https://reg/", "x-maturity": "production"}]},
+            {"_id": "def", "info": {"version": "1.0"},
+             "servers": [{"url": "https://inf.ci/", "description": "Staging server"}]},
+        ]).build(counts={})
+        rows = build_rows([
+            parse_component({"id": "reg", "name": "reg", "owner": "X",
+                             "identifiers": {"smartapi": "abc"},
+                             "environments": {"ci": {"url": "https://reg.ci/"}}}),
+            parse_component({"id": "inf", "name": "inf", "owner": "X",
+                             "identifiers": {"smartapi": "def"}}),
+        ], synced)
+        keys = set().union(*(set(row) for row in rows),
+                           *(set(cell) for row in rows for cell in row["environments"].values()))
+        named = {field for fields in FINDINGS_CONCLUDING.values() for field in fields}
+        assert named <= keys, named - keys
+
+    def test_withholding_an_environment_field_drops_the_finding_it_concludes(self):
+        row = {"id": "keep", "environments": {"ci": {
+            "deployed": True, "unregistered": True,
+            "findings": [{"key": "unregistered", "text": "deployed, but absent"},
+                         {"key": "unreleased", "text": "1.0 matches no release of a/b"}],
+        }}}
+        kept, _ = apply([row], _policy(environment_fields=["unregistered"]))
+        ci = kept[0]["environments"]["ci"]
+        assert not ci["unregistered"]
+        assert [f["key"] for f in ci["findings"]] == ["unreleased"]
 
 
 class TestThePolicyMustStillMatchTheData:
@@ -691,12 +867,38 @@ class TestVerify:
         with pytest.raises(click.ClickException, match="`helm_status` is still set"):
             verify(payload, _policy(fields=["helm_chart"]))
 
+    def test_a_finding_saying_what_a_withheld_field_concludes_is_caught(self):
+        payload = {"rows": [{"id": "keep", "helm_status": None,
+                             "findings": [{"key": "no-chart", "text": "no chart"}]}]}
+        with pytest.raises(click.ClickException, match=r"`no-chart`.*\(helm_status\)"):
+            verify(payload, _policy(fields=["helm_chart"]))
+
     def test_an_environment_field_that_survived_is_caught(self):
         payload = {
             "rows": [{"id": "keep", "environments": {"ci": {"uptime": "pass"}}}]
         }
         with pytest.raises(click.ClickException, match="still set on"):
             verify(payload, _policy(environment_fields=["uptime"]))
+
+    def test_a_row_field_saying_the_same_thing_is_caught(self):
+        payload = {"rows": [{"id": "keep", "otel_presence": [{"service": "svc"}]}]}
+        with pytest.raises(click.ClickException, match="otel_presence"):
+            verify(payload, _policy(fields=["otel_services"]))
+
+    def test_the_joined_data_release_is_caught_with_either_axis(self):
+        payload = {
+            "rows": [{"id": "keep", "environments": {"ci": {"data_release": "biolink v4.2.0"}}}]
+        }
+        for axis in ("biolink", "babel"):
+            with pytest.raises(click.ClickException, match="data_release"):
+                verify(payload, _policy(environment_fields=[axis]))
+
+    def test_a_cell_key_spelled_after_a_withheld_one_is_caught(self):
+        payload = {
+            "rows": [{"id": "keep", "environments": {"ci": {"biolink_declared": "4.2.0"}}}]
+        }
+        with pytest.raises(click.ClickException, match="biolink_declared"):
+            verify(payload, _policy(environment_fields=["biolink"]))
 
     def test_a_field_surviving_in_the_component_file_is_caught(self):
         payload = {

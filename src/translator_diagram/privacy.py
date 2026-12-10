@@ -95,13 +95,42 @@ the names and leaving the rest would publish the fact the policy withheld.
 An emptied `helm_status` is null, which the page shows as withheld
 (`TD.helm.status`) rather than as a chart nobody has found.
 
-It goes one way only. `helm_charts` (the detail blocks) and `helm_status`
-are not keys here, so either can be withheld alone and leave the names.
+`helm_status` is not a key here, so it can be withheld alone and leave the
+names. `helm_charts` (the detail blocks) cannot: it reads the same file key
+as the names, so `_row_fields_saying` withholds all three together, and
+`_row_fields_withheld_with` then adds `helm_status` through the entries above.
+That matches the `recorded` copy, where withholding `helm_charts` empties
+the file's `helm_chart`, which is the names.
 
 Add an entry for a new row field that repeats another field, or is computed
 from one. `tests/test_privacy.py` catches a file value left behind by looking
 for the value itself, so it cannot catch a field like `helm_status`, which
 carries no value of the file's, only a conclusion drawn from one.
+"""
+
+
+FINDINGS_CONCLUDING = {
+    "no-chart": ("helm_status",),
+    "ambiguous-record": ("smartapi_candidates",),
+    "unregistered": ("unregistered", "smartapi_record"),
+    "inferred": ("inferred",),
+    "document-error": ("http_status", "document"),
+    "html-document": ("document",),
+    "another-service": ("reason_key", "reason"),
+    "unverified-host": ("reason_key", "reason"),
+}
+"""Findings that put a field's conclusion into words, by finding key: when
+the policy withholds any of the fields, row or environment, the finding goes
+too.
+
+`no-chart` says "hosted at ITRB with no chart in translator-devops", which
+is `helm_status: none-in-devops` in a sentence; `unregistered` is the cell's
+`unregistered: true`, and `html-document` its `document: "not-json"`. None
+quotes a string the field holds, so the search for withheld text that drops
+other findings cannot find them, and the page would say what the policy
+withheld. Add an entry for a new finding that states what a field concludes;
+one that quotes the field's value (`unreleased` quotes the version,
+`otel-missing` the service) needs none.
 """
 
 
@@ -131,6 +160,11 @@ value is read from a key of another name, so withholding the field and leaving
 the key would publish the same fact in the Recorded section.
 `tests/test_privacy.py` builds a row from a file with every key filled, and
 fails if a row field carrying one of those values leaves it behind.
+
+The table also works the other way round: row fields that read one file key say
+the same thing, so `_row_fields_saying` withholds them together. Withholding
+`otel_services` and leaving `otel_presence` would still publish every name, and
+the Component view would show them as the Telemetry fact.
 """
 
 
@@ -297,6 +331,12 @@ def apply(
     component claims is never listed, since it is matched against every
     component.
 
+    A finding is a sentence the build wrote, and several quote a value ("loads
+    Biolink {loaded}", "telemetry name {service}"), so one that quotes anything
+    withheld from its row goes too. Matching the text rather than naming the
+    findings means a finding added later is covered, and a false match costs a
+    finding rather than publishing a value.
+
     `recorded`, the component file as written, holds many of the same facts
     under the file's own keys, so everything withheld from the row is withheld
     there too. What held a value and no longer does is listed in the row's
@@ -314,25 +354,32 @@ def apply(
         for name in policy.field_names
         if name in FIELD_VERSION_SOURCES
     }
+    concluding = _findings_concluding(policy)
     kept = [row for row in rows if row.get("id") not in withheld_ids]
     mentions = 0
     for row in kept:
         recorded = row.get("recorded")
         withheld_paths = _prune_ids(row, folded)
+        quoted: set[str] = set()
         for name in _withheld_fields(policy.field_names):
-            # A field ALSO_WITHHELD adds is emptied only where the row has it:
-            # a hand-built row without one should not gain the key.
-            if name not in row and name not in policy.field_names:
-                continue
-            row[name] = _emptied(row.get(name))
+            for field in _row_fields_withheld_with(name):
+                # A field only implied by the one the policy names, through
+                # ALSO_WITHHELD or by reading the same file key, is emptied
+                # only where the row has it: a hand-built row without one
+                # should not gain the key.
+                if field in row or field in policy.field_names:
+                    quoted |= _texts(row.get(field))
+                    row[field] = _emptied(row.get(field))
             for mapping, key, path in _recorded_slots(recorded, name):
                 withheld_paths.extend(_withhold(mapping, key, path))
         mentions += scrub(row, ROW_FREE_TEXT, patterns)
         for cell in row.get("environments", {}).values():
             for name in policy.environment_field_names:
-                if name in cell:
-                    cell[name] = _emptied(cell.get(name))
+                for key in _cell_keys_for(cell, name):
+                    quoted |= _texts(cell.get(key))
+                    cell[key] = _emptied(cell.get(key))
             _drop_withheld_versions(cell, withheld_sources)
+        _drop_findings(row, quoted, concluding)
         for name in policy.environment_field_names:
             for mapping, key, path in _recorded_env_slots(recorded, name):
                 withheld_paths.extend(_withhold(mapping, key, path))
@@ -347,6 +394,104 @@ def apply(
         mentions=mentions,
     )
     return kept, report
+
+
+def _row_fields_saying(name: str) -> set[str]:
+    """Every row field that reads the same file key as row field `name`."""
+    key = FIELD_RECORDED_KEYS.get(name, name)
+    siblings = {field for field, read in FIELD_RECORDED_KEYS.items() if read == key}
+    return {name, key} | siblings
+
+
+CELL_ALSO_WITHHELD = {
+    "babel": ("data_release",),
+    "biolink": ("data_release",),
+    "data_release": ("babel", "biolink"),
+}
+"""Cell fields withheld together, read like `ALSO_WITHHELD`. `data_release`
+is the Babel and Biolink releases joined into one string ("babel 2025sep1 ·
+biolink v4.2.0"), kept because it is a payload key, so withholding either
+axis empties it and withholding it empties both axes. A new data axis needs
+no entry: `data_release` holds only these two."""
+
+
+def _cell_keys_for(cell: dict[str, Any], name: str) -> list[str]:
+    """Cell field `name` and what is spelled after it: `biolink` and its
+    `biolink_source`, `biolink_url` and `biolink_declared`. Every such group in
+    a cell is spelled this way, so the rule is the prefix rather than a list a
+    new data axis would be missing from. Then the same for each field
+    `CELL_ALSO_WITHHELD` adds."""
+    names = (name, *CELL_ALSO_WITHHELD.get(name, ()))
+    return [
+        key for key in cell
+        if any(key == each or key.startswith(f"{each}_") for each in names)
+    ]
+
+
+def _row_fields_withheld_with(name: str) -> list[str]:
+    """Every row field emptied along with row field `name`: those reading the
+    same file key, then what `ALSO_WITHHELD` adds for any of them. Sorted, so
+    `verify` names the same field on every run."""
+    fields = _row_fields_saying(name)
+    return sorted(fields | {extra for field in fields for extra in ALSO_WITHHELD.get(field, ())})
+
+
+def _texts(value: Any) -> set[str]:
+    """Every non-empty string in `value`, however deep."""
+    if isinstance(value, str):
+        return {value} if value else set()
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return {text for child in value for text in _texts(child)}
+    return set()
+
+
+def _findings_concluding(policy: Policy) -> set[str]:
+    """The finding keys `FINDINGS_CONCLUDING` drops under `policy`: those
+    concluding from a withheld row field, counting every field withheld with
+    one, or from a withheld environment field or a cell key spelled after one."""
+    rows = {
+        field
+        for name in _withheld_fields(policy.field_names)
+        for field in _row_fields_withheld_with(name)
+    }
+
+    def withheld(field: str) -> bool:
+        return field in rows or any(
+            field == name or field.startswith(f"{name}_")
+            for name in policy.environment_field_names
+        )
+
+    return {
+        key
+        for key, fields in FINDINGS_CONCLUDING.items()
+        if any(withheld(field) for field in fields)
+    }
+
+
+def _drop_findings(row: dict[str, Any], quoted: set[str], keys: set[str]) -> None:
+    """Remove a row's and its cells' findings that quote a withheld value, or
+    whose key says what a withheld field concludes.
+
+    The key goes when the list is empty: a list with nothing in it is not a
+    shape findings otherwise take, on a row or in a cell.
+    """
+    if not quoted and not keys:
+        return
+    for holder in (row, *row.get("environments", {}).values()):
+        if "findings" not in holder:
+            continue
+        kept = [
+            finding
+            for finding in holder["findings"]
+            if finding.get("key") not in keys
+            and not any(text in str(finding.get("text", "")) for text in quoted)
+        ]
+        if kept:
+            holder["findings"] = kept
+        else:
+            del holder["findings"]
 
 
 def _recorded_slots(
@@ -493,6 +638,10 @@ ROW_FREE_TEXT: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("helm_charts", "last_changed"), ("subject",)),
     (("catalog",), ("name", "description")),
     (("environments", "*"), ("status_message", "openapi_title")),
+    # Written by the build, but quoting what other people wrote: a repository
+    # name, a reported version.
+    (("findings",), ("text",)),
+    (("environments", "*", "findings"), ("text",)),
     # The component file as written. Its prose is ours, but it is prose: a
     # note saying "calls jaeger on boot" is a mention, not a reference.
     (("recorded",), ("notes", "summary", "description")),
@@ -590,15 +739,25 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
             f"a URL, or a field added since. Find it and remove the reference; "
             f"do not relax the policy."
         )
+    concluding = _findings_concluding(policy)
     for row in payload.get("rows", []):
+        for holder in (row, *row.get("environments", {}).values()):
+            for finding in holder.get("findings") or []:
+                if finding.get("key") in concluding:
+                    raise click.ClickException(
+                        f"Finding `{finding['key']}` on row {row.get('id')!r} "
+                        f"says what a withheld field concludes ("
+                        f"{', '.join(FINDINGS_CONCLUDING[finding['key']])})."
+                    )
         # What ALSO_WITHHELD adds too, so a change that sets one of those
         # fields again after `apply` fails here rather than publishing it.
         for name in _withheld_fields(policy.field_names):
-            if row.get(name):
-                raise click.ClickException(
-                    f"Withheld field `{name}` is still set on row "
-                    f"{row.get('id')!r}."
-                )
+            for field in _row_fields_withheld_with(name):
+                if row.get(field):
+                    raise click.ClickException(
+                        f"Withheld field `{field}` is still set on row "
+                        f"{row.get('id')!r}."
+                    )
             for mapping, key, path in _recorded_slots(row.get("recorded"), name):
                 if any(_holds_value(leaf) for leaf in _leaves(mapping[key])):
                     raise click.ClickException(
@@ -607,11 +766,12 @@ def verify(payload: dict[str, Any], policy: Policy) -> None:
                     )
         for env, cell in row.get("environments", {}).items():
             for name in policy.environment_field_names:
-                if cell.get(name):
-                    raise click.ClickException(
-                        f"Withheld environment field `{name}` is still set on "
-                        f"{row.get('id')!r} / {env}."
-                    )
+                for key in _cell_keys_for(cell, name):
+                    if cell.get(key):
+                        raise click.ClickException(
+                            f"Withheld environment field `{key}` is still set on "
+                            f"{row.get('id')!r} / {env}."
+                        )
         for name in policy.environment_field_names:
             for mapping, key, path in _recorded_env_slots(row.get("recorded"), name):
                 if _holds_value(mapping[key]):
@@ -641,15 +801,18 @@ def _mentions(blob: str, name: str) -> bool:
 def _drop_withheld_versions(cell: dict[str, Any], sources: set[str]) -> None:
     """Empty a cell's version when it was read from a withheld origin.
 
-    Value and provenance go together in both directions: the pairs are
-    (`version`, `version_source`) and (`trapi`, `trapi_source`), and each pair
-    is cleared whole.
+    Value and provenance go together in both directions, and every pair in a
+    cell is spelled the same way — `version`/`version_source`,
+    `trapi`/`trapi_source`, and one such pair per data axis in
+    `cells.DATA_AXES` — so the rule is the suffix rather than a list of
+    names: a list here would miss the next axis, and this module may not
+    import `cells` to read theirs.
     """
     if not sources:
         return
-    for value_key, source_key in (("version", "version_source"), ("trapi", "trapi_source")):
+    for source_key in [key for key in cell if key.endswith("_source")]:
         if cell.get(source_key) in sources:
-            cell[value_key] = None
+            cell[source_key.removesuffix("_source")] = None
             cell[source_key] = None
 
 

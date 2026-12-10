@@ -285,3 +285,39 @@ class TestUnexpectedShapes:
         synced = SyncedData(tmp_path)
         assert synced.derived == {"svc": {}}
         assert synced.rejected == {}
+
+
+class TestRefs:
+    def test_tags_heads_and_commits_are_read_by_name(self, tmp_path):
+        synced = _Probes(tmp_path).refs(
+            "biolink/biolink-model",
+            tags={"v4.4.3": "a" * 40}, heads={"master": "b" * 40}, commits=["c" * 40],
+        ).build()
+        refs = synced.refs("biolink/biolink-model")
+        assert refs == {
+            "tags": {"v4.4.3": "a" * 40},
+            "heads": {"master": "b" * 40},
+            "commits": {"c" * 40},
+            "absent": set(),
+        }
+
+    def test_a_lookup_github_said_no_to_is_absent_and_a_throttled_one_is_not(self, tmp_path):
+        probes = _Probes(tmp_path).refs("biolink/biolink-model", tags={}, heads={})
+        folder = "refs/biolink/biolink-model/commits"
+        probes._record(f"{folder}/0123abc.json", 422)
+        probes._record(f"{folder}/456def0.json", 403)
+        assert probes.build().refs("biolink/biolink-model")["absent"] == {"0123abc"}
+
+    def test_no_cached_refs_is_none_not_empty(self, tmp_path):
+        # None lets the build make no claim; `{}` would call every value unresolved.
+        synced = _Probes(tmp_path).build()
+        assert synced.refs("biolink/biolink-model") is None
+        assert synced.refs(None) is None
+
+    def test_a_list_not_fetched_is_none_not_empty(self, tmp_path):
+        # An empty list would let `master` be called no branch at all.
+        probes = _Probes(tmp_path)
+        probes.file("refs/biolink/biolink-model/tags.json", "[]")
+        probes.file("refs/biolink/biolink-model/heads.json", '{"message": "API rate limit exceeded"}')
+        refs = probes.build().refs("biolink/biolink-model")
+        assert (refs["tags"], refs["heads"]) == ({}, None)

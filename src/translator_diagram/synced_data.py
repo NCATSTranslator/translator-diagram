@@ -26,7 +26,9 @@ from typing import Any
 from .charts import chart_dirs, chart_meta
 from .components import OTEL_ENVIRONMENTS, Deployment
 from .files import (
+    RELEASES_PER_PAGE,
     chart_commit_path,
+    commit_path,
     confirmed_hosts,
     derived_path,
     endpoint_key,
@@ -39,6 +41,8 @@ from .files import (
     otel_path,
     read_json,
     read_yaml,
+    ref_names,
+    refs_path,
     rejected_hosts,
     releases_path,
     repo_meta_path,
@@ -230,6 +234,56 @@ class SyncedData:
                 if isinstance(entry, dict)
             ],
         )
+
+    def releases_complete(self, repo: str | None) -> bool:
+        """Whether `releases(repo)` is every release, rather than one full
+        page that may have stopped short of the older ones."""
+        return len(self.releases(repo)) < RELEASES_PER_PAGE
+
+    def refs(self, repo: str | None) -> dict[str, Any] | None:
+        """One repository's tags, branches and looked-up commits, or None.
+
+        `{"tags": {name: sha} | None, "heads": {name: sha} | None, "commits":
+        {sha}, "absent": {sha}}`. A list is None when it is not cached (an
+        older cache, or a run GitHub throttled) or is not a ref list, and the
+        whole answer is None when both are; `cells.resolve_release` then
+        makes no claim that needs the missing list. Not gated on this run's
+        manifest, like the release lists, because a stale tag list is still
+        a tag list.
+
+        `commits` are the hashes a lookup found; `absent` those this run's
+        lookup was told do not exist (404 or 422). A hash in neither was not
+        answered for, and is no evidence either way.
+        """
+        if not repo:
+            return None
+
+        def load() -> dict[str, Any] | None:
+            tags, heads = (
+                read_json(refs_path(self.root, repo, kind)) for kind in ("tags", "heads")
+            )
+            if not isinstance(tags, list) and not isinstance(heads, list):
+                return None
+            folder = commit_path(self.root, repo, "x").parent
+            commits = {
+                path.stem.lower()
+                for path in folder.glob("*.json")
+                if isinstance(read_json(path), dict)
+            }
+            absent = {
+                Path(path).stem.lower()
+                for path, fetch in self.statuses.items()
+                if Path(path).parent == folder.relative_to(self.root)
+                and fetch.get("status") in (404, 422)
+            }
+            return {
+                "tags": ref_names(tags) if isinstance(tags, list) else None,
+                "heads": ref_names(heads) if isinstance(heads, list) else None,
+                "commits": commits,
+                "absent": absent,
+            }
+
+        return self._once(("refs", repo), load)
 
     def helm(self, chart: str, name: str) -> dict[str, Any] | None:
         """One file out of one cached chart, parsed once per build.
