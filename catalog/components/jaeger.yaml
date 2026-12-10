@@ -30,6 +30,10 @@ identifiers:
   helm_chart:
     - jaeger
     - jaeger_v2
+  # The same deployment in translator-deployments, from the chart published
+  # out of that repository's charts/jaeger-v2. Recorded here so that its
+  # record is withheld with this component too.
+  deployment_app: jaeger
 
 itrb:
   app: jaeger
@@ -57,6 +61,9 @@ repositories:
     visibility: public
   - url: https://github.com/helxplatform/translator-devops/tree/develop/helm/jaeger_v2
     role: helm-chart
+    visibility: public
+  - url: https://github.com/NCATSTranslator/translator-deployments/tree/main/apps/jaeger
+    role: deployment
     visibility: public
 
 endpoints:

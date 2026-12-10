@@ -21,6 +21,7 @@ hosted_at: ITRB
 identifiers:
   infores: infores:dogpark-tier0
   helm_chart: gandalf
+  deployment_app: gandalf
   otel_services:
     - gandalf
 
@@ -39,6 +40,9 @@ repositories:
     visibility: public
   - url: https://github.com/helxplatform/translator-devops/tree/develop/helm/gandalf
     role: helm-chart
+    visibility: public
+  - url: https://github.com/NCATSTranslator/translator-deployments/tree/main/apps/gandalf
+    role: deployment
     visibility: public
 
 endpoints:
