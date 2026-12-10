@@ -69,8 +69,8 @@ Kubernetes objects — image, resources, env vars — beyond the `appVersion` th
 page already reads from the chart file. The cost is one Helm invocation per
 (chart, environment) pair, a Helm binary in CI (which `pages.yml` deliberately
 does not install today), and a trust boundary: rendered YAML is intent, not
-what is running. Chart metadata stays in the published build; only image tags
-are withheld today.
+what is running. The published build withholds image tags and every version
+number a chart gives; the names, hosts and descriptions stay.
 
 ## Watch the GitHub budget
 

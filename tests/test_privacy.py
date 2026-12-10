@@ -103,6 +103,33 @@ class TestApply:
         assert [row["id"] for row in kept] == ["keep", "drop"]
         assert not report
 
+    @pytest.mark.parametrize("named", ["helm_chart_versions", "helm_version"])
+    def test_the_chart_versions_and_the_helm_version_go_together(self, named):
+        """`helm_version` is the first chart's appVersion, which
+        `helm_chart_versions` carries again: either alone would leave the
+        number on the page. And a cell that read its version from the chart
+        loses it whichever of the two the policy names."""
+        rows = [
+            {
+                "id": "keep",
+                "helm_images": [],
+                "helm_version": "1.16.0",
+                "helm_chart_versions": [
+                    {"chart_version": "0.1.0", "app_version": "1.16.0",
+                     "dependencies": ["17.9.3"]}
+                ],
+                "environments": {
+                    "ci": {"deployed": True, "version": "1.16.0", "version_source": "helm"}
+                },
+            }
+        ]
+        kept, report = apply(rows, _policy(fields=[named]))
+        assert kept[0]["helm_version"] is None
+        assert kept[0]["helm_chart_versions"] == []
+        ci = kept[0]["environments"]["ci"]
+        assert (ci["version"], ci["version_source"]) == (None, None)
+        assert report.fields == (named,)
+
     def test_withholding_the_images_alone_leaves_the_chart_version(self):
         """The narrowing that gave three cells their Helm badge back.
 

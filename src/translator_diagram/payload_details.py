@@ -10,10 +10,27 @@ repositories and tags already have a payload field of their own, `helm_images`,
 and `config/privacy.yaml` withholds that field from the published page —
 alongside a grid of versions, a list of image tags is a CVE inventory, which is
 a different document from the one this dashboard is. So the chart reader below
-emits capacity and only capacity: replicas, resource requests and limits,
-storage sizes, ingress hosts. It never looks inside an `image:` mapping, and
+emits the names of its services and ingress hosts, and nothing else out of
+values.yaml. It never looks inside an `image:` mapping, and
 `tests/test_payload_details.py` scans every cached chart's real output for an
 image key or a registry hostname rather than trusting this paragraph.
+
+**Nor how big anything is: no CPU, memory, replica count or volume size.** They
+are as public as the image, in the same translator-devops chart, but a
+published page listing them points at the smallest service or disk for anyone
+looking for one to exhaust. A `resources:` block or a `replicaCount` is read for
+its presence alone, as the mark of a workload, and volumes are not read at all;
+the same test holds every service to its name. Anyone who needs the numbers
+has the "Chart source" link to values.yaml.
+
+**Version numbers travel apart from the block.** The chart's version, its
+`appVersion` and each subchart's version are the same kind of fact as an image
+tag: a number to match against a CVE feed. Bitnami's `redis` 17.9.3 maps
+closely onto the Redis release it ships. So `helm_versions` shapes them into a
+row field of their own, `helm_chart_versions`, which `config/privacy.yaml`
+withholds from the published page and `--include-private` keeps, and
+`helm_detail` carries none of them. A separate field rather than keys inside
+this block because the policy can only empty a whole row field.
 
 Dict in, dict out, no I/O and no package imports, for the same reason
 `privacy.py` is a leaf: the shaping is where the mistakes are, and it should be
@@ -241,8 +258,7 @@ def _test_data(value: Any) -> dict[str, str] | None:
 _MAX_VALUES_DEPTH = 6
 """How deep the values walker goes.
 
-Deep enough for `jaeger.storage.cassandra.password` and everything above it,
-shallow enough that a chart with a recursive-looking block cannot cost the run.
+Deep enough for every workload in the cached charts, shallow enough that a chart with a recursive-looking block cannot cost the run.
 """
 
 _NEVER_ENTERED = frozenset({"image", "images"})
@@ -254,17 +270,17 @@ construction rather than by the absence of a lookup somebody could add later.
 """
 
 _COLLECTED_KEYS = frozenset(
-    {"resources", "replicaCount", "size", "storage", "host", "hosts", "dependencies"}
+    {"resources", "replicaCount", "host", "hosts", "dependencies"}
 )
 """Every key this module reads out of a chart. Documentation, and a checklist.
+
+`resources` and `replicaCount` are read for whether they are there, never for
+what they hold.
 
 `repository` is not here, and the one place it is read — `dependencies[].
 repository` — is a *chart* repository like https://charts.bitnami.com/bitnami,
 which says where the subchart comes from and nothing about what runs.
 """
-
-_STORAGE_WRAPPERS = frozenset({"persistence", "persistentvolume", "volume"})
-"""Path segments that name the wrapper rather than the thing being sized."""
 
 _NEVER_A_SERVICE = frozenset({"autoscaling"})
 """Path segments whose block describes a workload without being one.
@@ -291,17 +307,10 @@ def helm_detail(
     values_yaml: Any,
     source_url: Any = None,
 ) -> dict[str, Any] | None:
-    """What a chart says should run, and how much of the cluster it asks for.
+    """What a chart says should run: its services and hostnames.
 
-    `chart_version` and `app_version` are kept apart and the second is never
-    called "version". A chart version numbers the packaging; `appVersion`
-    numbers the application the packaging *intends* to deploy, which is a claim
-    about what should be running and not evidence about what is. The dashboard
-    exists to keep those apart, so this block does too.
-
-    Both are strings or nothing, as the overview cell reads `appVersion`
-    (`cells._helm_facts`): YAML reads an unquoted `1.10` as the float 1.1, so
-    `str` of it would show a release that was never made.
+    No version numbers: those are `helm_versions`, for the reason in the module
+    docstring.
 
     Returns None for a falsy chart: with no chart there is nothing to describe,
     and an empty block would render as a panel saying nothing.
@@ -311,24 +320,59 @@ def helm_detail(
     meta = mapping(chart_yaml)
     values = mapping(values_yaml)
     name = text(meta.get("name")) or str(chart)
-    services, storage, hosts = _read_values(values, name)
+    services, hosts = _read_values(values, name)
     return {
         "chart": name,
-        "chart_version": text(meta.get("version")),
-        "app_version": text(meta.get("appVersion")),
         "description": text(meta.get("description")),
-        "dependencies": _dependencies(meta.get("dependencies")),
+        "dependencies": [
+            {"name": text(entry.get("name")), "repository": text(entry.get("repository"))}
+            for entry in items(meta.get("dependencies"))
+        ],
         "services": services,
-        "storage": storage,
         "ingress_hosts": hosts,
         "source_url": text(source_url),
     }
 
 
+def helm_versions(chart: Any, chart_yaml: Any) -> dict[str, Any] | None:
+    """Every version number a chart's `Chart.yaml` gives, apart from its block.
+
+    Numbers only, not even the chart's name: the entry is paired with its
+    `helm_detail` block by position (`rows._helm_blocks` builds both lists in
+    one loop), and a name here would be a second copy for the policy to chase.
+    `dependencies` is in the same order as `helm_detail`'s, for the same
+    reason: matching on the name would not do, as a chart may depend on one
+    subchart several times under aliases (redis-r3-external lists `redis`
+    seven times).
+
+    `chart_version` and `app_version` are kept apart and the second is never
+    called "version". A chart version numbers the packaging; `appVersion`
+    numbers the application the packaging *intends* to deploy, which is a claim
+    about what should be running and not evidence about what is. The dashboard
+    exists to keep those apart, so this does too.
+
+    All strings or nothing, as the overview cell reads `appVersion`
+    (`cells._helm_facts`): YAML reads an unquoted `1.10` as the float 1.1, so
+    `str` of it would show a release that was never made.
+
+    None for a falsy chart, as `helm_detail` is, so the two lists stay aligned.
+    """
+    if not chart:
+        return None
+    meta = mapping(chart_yaml)
+    return {
+        "chart_version": text(meta.get("version")),
+        "app_version": text(meta.get("appVersion")),
+        "dependencies": [
+            text(entry.get("version")) for entry in items(meta.get("dependencies"))
+        ],
+    }
+
+
 def _read_values(
     values: dict[str, Any], chart_name: str
-) -> tuple[list[dict[str, Any]], list[dict[str, str]], list[str]]:
-    """Walk values.yaml for workloads, volumes and hostnames.
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Walk values.yaml for workloads and hostnames.
 
     Every rule below was forced by one of the charts we cache, and each is
     named where it applies. The walk enters mapping values only: a list item
@@ -336,17 +380,17 @@ def _read_values(
     answer-appraiser has one — `redis.master.initContainers[0]` — that would
     otherwise be published as a workload of its own.
     """
-    services: dict[str, dict[str, Any]] = {}
-    storage: dict[str, str] = {}
+    services: set[str] = set()
     hosts: list[str] = []
 
     def visit(node: dict[str, Any], path: tuple[str, ...]) -> None:
         if len(path) > _MAX_VALUES_DEPTH:
             return
-        name = ".".join(path) or chart_name
         replicas = node.get("replicaCount")
         # A YAML `true` is an int in Python, and a chart that writes
-        # `replicaCount: true` means something we cannot render as a number.
+        # `replicaCount: true` is not counting workloads. Zero still counts:
+        # answer-appraiser scales `redis.replica` to 0 on purpose, and it is
+        # still a workload the chart defines.
         counted = isinstance(replicas, int) and not isinstance(replicas, bool)
         configures = any(part.casefold() in _NEVER_A_SERVICE for part in path)
         if ("resources" in node or counted) and not configures:
@@ -354,29 +398,8 @@ def _read_values(
             # block (answer-appraiser and test-harness carry theirs at the root,
             # so the service is named for the chart) or a replica count
             # (shepherd's `arax_pathfinder`, answer-appraiser's `redis.master`).
-            resources = mapping(node.get("resources"))
-            services[name] = {
-                "name": name,
-                # `counted` and not `replicas or None`: answer-appraiser scales
-                # `redis.replica` to 0 on purpose, and a real zero is a fact
-                # about the chart where a None is a gap in our reading of it.
-                "replicas": replicas if counted else None,
-                "requests": _quantities(resources.get("requests")),
-                "limits": _quantities(resources.get("limits")),
-            }
-        for key in ("size", "storage"):
-            if key not in node:
-                continue
-            value = node[key]
-            if isinstance(value, (dict, list)):
-                # jaeger's `jaeger.storage` is a mapping of storage *backends*.
-                # Read as a size it would publish a dictionary as a disk.
-                continue
-            if _is_placeholder(value):
-                continue
-            size = _quantity(value)
-            if size:
-                storage.setdefault(_storage_name(path, chart_name), size)
+            # Neither value is kept: see the module docstring.
+            services.add(".".join(path) or chart_name)
         for key, value in node.items():
             if not isinstance(key, str) or not isinstance(value, dict):
                 continue
@@ -387,25 +410,9 @@ def _read_values(
             visit(value, path + (key,))
 
     visit(values, ())
-    return (
-        sorted(services.values(), key=lambda service: service["name"]),
-        [{"name": name, "size": size} for name, size in sorted(storage.items())],
-        sorted(dict.fromkeys(hosts)),
-    )
-
-
-def _storage_name(path: tuple[str, ...], chart_name: str) -> str:
-    """The workload a volume belongs to, not the key that wrapped it.
-
-    `redis.master.persistence.size` is redis's master storage and
-    `logs.persistentVolume.size` is the logs volume; carrying the wrapper
-    segment into the name would put the Kubernetes spelling on the page instead
-    of the thing being sized.
-    """
-    parts = list(path)
-    if parts and parts[-1].casefold() in _STORAGE_WRAPPERS:
-        parts.pop()
-    return ".".join(parts) or chart_name
+    # Still `{name}` mappings rather than bare strings, so a field judged safe
+    # to publish later can join the name without changing the payload's shape.
+    return [{"name": name} for name in sorted(services)], sorted(dict.fromkeys(hosts))
 
 
 def _ingress_hosts(block: dict[str, Any]) -> list[str]:
@@ -431,46 +438,6 @@ def _ingress_hosts(block: dict[str, Any]) -> list[str]:
             if host and not _is_placeholder(host):
                 found.append(host)
     return found
-
-
-def _dependencies(value: Any) -> list[dict[str, str | None]]:
-    """Subcharts, with the chart repository each comes from.
-
-    This `repository` is the one in the module's rule that is allowed: it names
-    a Helm repository — https://charts.bitnami.com/bitnami — which says where
-    the packaging was downloaded from, not which container image runs.
-    """
-    return [
-        {
-            "name": text(entry.get("name")),
-            "version": text(entry.get("version")),
-            "repository": text(entry.get("repository")),
-        }
-        for entry in items(value)
-    ]
-
-
-def _quantities(block: Any) -> dict[str, str | None] | None:
-    """A `requests:` or `limits:` block as `{cpu, memory}`, or None if absent."""
-    if not isinstance(block, dict):
-        return None
-    return {
-        "cpu": _quantity(block.get("cpu")),
-        "memory": _quantity(block.get("memory")),
-    }
-
-
-def _quantity(value: Any) -> str | None:
-    """One Kubernetes quantity, spelled the way the chart spelled it.
-
-    `4000m` and `20Gi` stay as they are. Parsing them into cores and bytes
-    would let the page show a number the chart does not contain, and the reader
-    who goes to check it against values.yaml would find something else there.
-    """
-    if isinstance(value, str):
-        return value.strip() or None
-    quantity = number(value)
-    return None if quantity is None else str(quantity)
 
 
 def _is_placeholder(value: Any) -> bool:

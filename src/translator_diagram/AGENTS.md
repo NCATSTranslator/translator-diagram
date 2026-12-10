@@ -51,7 +51,7 @@ The dashboard is a second, parallel stack over the same components:
 | `fetch.py` | The transport: `fetch_to` (saves the body), `probe_to` (saves only how the host answered), `http_fetch`, and the injected `Fetcher` type that keeps tests off the network |
 | `sync.py` | What to fetch and in what order: the URL constants, the `_plan_*` planners, the two waves, derived-host confirmation, and the manifest |
 | `privacy.py` | `Policy`, `load_policy`, `apply`, `verify` — what a published build withholds |
-| `payload_details.py` | The Component view's detail blocks, dict in and dict out: `smartapi_detail`, `helm_detail` (capacity only, never an image), `releases_detail`, `repo_meta_detail`, `catalog_detail`, plus `strip_html` and `same_version`, and the readers over somebody else's JSON — `mapping`, `items`, `text`, `strings`, `number` — that every module reading an upstream document uses |
+| `payload_details.py` | The Component view's detail blocks, dict in and dict out: `smartapi_detail`, `helm_detail` (service and host names; never an image, a version, or any CPU, memory, replica count or volume size), `helm_versions` (the chart, app and subchart versions, a row field of their own so `config/privacy.yaml` can withhold them), `releases_detail`, `repo_meta_detail`, `catalog_detail`, plus `strip_html` and `same_version`, and the readers over somebody else's JSON — `mapping`, `items`, `text`, `strings`, `number` — that every module reading an upstream document uses |
 | `synced_data.py` | `SyncedData` — the build's reader of the sync cache (`files.py` holds the layout and the parsers it shares with `sync`), and where the 200 gate lives: a body this run's manifest records as a failed fetch never answers for a cell, though one it has no entry for still does (the module docstring has all three rules) |
 | `stages.py` | `Stage`, `load_stages`, `in_stage_order`, `stage_blocks`, `UNPLACED_TITLE` — the bands from `catalog/flow-steps.yaml`, hand-written rather than computed |
 | `cells.py` | `build_cell` and the version-source chain, the fact extractors it asks in order, and the two vocabularies `SOURCE_LABELS` and `CELL_REASONS` |
@@ -377,7 +377,7 @@ rendering, and says something that is not true.
   `appVersion` written unquoted (`1.5`) arrives as a float, and `1.10` is
   already 1.1, so the string meant is gone and `str` of it would name a
   release that was never made. Every version reader takes strings only
-  (`cells._openapi_facts`, `_helm_facts`, `helm_detail`), the cell says
+  (`cells._openapi_facts`, `_helm_facts`, `helm_versions`), the cell says
   "API document's version is a number, not text" rather than "has no
   version", and `same_version` answers no match for anything but two strings
   rather than raising, so a reader that misses one cannot end the build.
