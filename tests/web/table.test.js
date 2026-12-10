@@ -116,6 +116,62 @@ test("the Helm tooltip names every chart and says what the word means", () => {
   assert.equal(tip("nobody"), "");
 });
 
+test("a record in translator-deployments is a second line under the chart's word", () => {
+  reset();
+  const chart = "https://github.com/helxplatform/translator-devops/tree/develop/helm/gandalf";
+  const app = "https://github.com/NCATSTranslator/translator-deployments/tree/main/apps/gandalf";
+  const record = { app: "gandalf", chart: "oci://x/gandalf", release: null, source_url: app };
+  const both = { ...ROWS[0], chart_names: ["gandalf"],
+    helm_charts: [{ chart: "gandalf", source_url: chart }],
+    deployment_apps: ["gandalf"], deployment_records: [record] };
+  const html = table.bodyHtml([both]);
+  assert.match(html, />translator-devops<\/a><span class="l2"><a href="https:\/\/github\.com\/NCATSTranslator\/translator-deployments\/tree\/main\/apps\/gandalf"[^>]*>record proposed<\/a><\/span><\/td>/);
+  // An app the sync could not read has nothing to link to.
+  const unread = { ...both, deployment_records: [] };
+  assert.match(table.bodyHtml([unread]), /<span class="l2">record proposed<\/span><\/td>/);
+  // And a row with a record and no chart says so in the cell's one word.
+  const only = { ...ROWS[1], deployment_apps: ["gandalf"], deployment_records: [record] };
+  assert.match(table.bodyHtml([only]),
+    /<td class="helm drop-lg" data-tip="helm" data-id="arax"><a href="[^"]*apps\/gandalf"[^>]*>record proposed<\/a><\/td>/);
+});
+
+test("a component with only a record leaves the no-helm view and counts in the share", () => {
+  const record = { app: "gandalf", chart: "oci://x/gandalf", source_url: "https://github.com/x/y" };
+  const moved = { ...ROWS[1], deployment_apps: ["gandalf"], deployment_records: [record] };
+  TD.boot({ rows: [ROWS[0], moved, ROWS[2]], environments: ["ci", "prod"] });
+  TD.state = { ...TD.url.defaults(), versions: "no-helm" };
+  assert.deepEqual(table.visibleRows().map((row) => row.id), []);
+  const share = (rows) => TD.summary.figures({ rows, environments: ["ci", "prod"] })
+    .shares.find((entry) => entry.view === "no-helm");
+  // ars has a chart, arax is not known, ui needs none: 1 of 2. Once arax has
+  // a record, whose app.yaml names a published chart: 2 of 2.
+  assert.deepEqual([share(ROWS).n, share(ROWS).of], [1, 2]);
+  assert.deepEqual([share([ROWS[0], moved, ROWS[2]]).n, share([ROWS[0], moved, ROWS[2]]).of], [2, 2]);
+});
+
+test("the Helm tooltip names the apps and says a record is only proposed", () => {
+  const record = { app: "gandalf", chart: "oci://x/gandalf", source_url: "https://github.com/x/y" };
+  TD.boot({ rows: [
+    { ...ROWS[0], chart_names: ["gandalf"], deployment_apps: ["gandalf", "typo"],
+      deployment_records: [record] },
+    { ...ROWS[1], deployment_apps: ["gandalf"], deployment_records: [record] },
+  ], environments: ["ci", "prod"] });
+  const tip = (id) => table.tipHtml({ dataset: { tip: "helm", id } });
+  assert.match(tip("ars"), /<dt>chart<\/dt><dd>gandalf<\/dd><dt>apps<\/dt><dd>gandalf, typo<\/dd>/);
+  assert.match(tip("ars"), /what should be deployed|could not read it/);
+  assert.match(tip("ars"), /ITRB does not deploy from that repository yet/);
+  assert.match(tip("ars"), /could not read typo/);
+  // With no chart the record's note is the row's own, said once.
+  assert.match(tip("arax"), /Deployment record proposed in translator-deployments/);
+  assert.equal(tip("arax").match(/ITRB does not deploy from that repository yet/g).length, 1);
+});
+
+test("the search box finds a component by its app in translator-deployments", () => {
+  TD.boot({ rows: [{ ...ROWS[0], deployment_apps: ["gandalf"] }, ROWS[1]], environments: ["ci", "prod"] });
+  TD.state = { ...TD.url.defaults(), q: "gandalf" };
+  assert.deepEqual(table.visibleRows().map((row) => row.id), ["ars"]);
+});
+
 test("a header click cycles preferred direction, the other, then home", () => {
   reset();
   const owner = table.COLUMNS.find((column) => column.key === "owner");

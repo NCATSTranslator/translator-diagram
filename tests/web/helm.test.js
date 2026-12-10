@@ -78,3 +78,99 @@ test("a recorded chart the sync could not read says so, and links nowhere", () =
   assert.match(got.note, /could not read it/);
   assert.doesNotMatch(got.note, /^A public chart/);
 });
+
+/* --- A deployment record in translator-deployments ------------------------ */
+
+const APP_URL = "https://github.com/NCATSTranslator/translator-deployments/tree/main/apps/gandalf";
+const RECORD = { app: "gandalf", chart: "oci://ghcr.io/ranking-agent/charts/gandalf",
+  release: null, source_url: APP_URL };
+
+test("a component with no app in translator-deployments has no record", () => {
+  for (const row of [{}, { deployment_apps: [] }, { deployment_apps: null },
+    { helm_status: "recorded", chart_names: ["shepherd"] }]) {
+    const got = helm.status(row);
+    assert.equal(got.record, null);
+    assert.equal(got.second, null);
+  }
+  assert.equal(helm.record({}), null);
+});
+
+test("a chart in translator-devops and a record keeps its word and gains a second line", () => {
+  // helm_status is about translator-devops alone, so the cell's own word and
+  // link do not move when a component gets a directory in the other repository.
+  const got = helm.status({ helm_status: "recorded", chart_names: ["gandalf"],
+    helm_charts: [{ chart: "gandalf", source_url: CHART_URL }],
+    deployment_apps: ["gandalf"], deployment_records: [RECORD] });
+  assert.equal(got.key, "recorded");
+  assert.equal(got.word, "translator-devops");
+  assert.equal(got.href, CHART_URL);
+  assert.equal(got.second.word, "record proposed");
+  assert.equal(got.second.href, APP_URL);
+  assert.deepEqual(got.record.apps, ["gandalf"]);
+});
+
+test("every sentence about a record says it is proposed, not deployed", () => {
+  // ITRB has not adopted the repository. When it does, this is the one
+  // place the wording changes.
+  const got = helm.record({ deployment_apps: ["gandalf"], deployment_records: [RECORD] });
+  assert.match(got.note, /ITRB does not deploy from that repository yet/);
+  assert.match(got.note, /what is proposed, not what is deployed/);
+  assert.match(got.word, /proposed/);
+  assert.match(got.pinsWithheld, /withheld from the published page/);
+});
+
+test("a record with no translator-devops chart is its own state, not a gap", () => {
+  const got = helm.status({ helm_status: "none-in-devops",
+    deployment_apps: ["gandalf"], deployment_records: [RECORD] });
+  assert.equal(got.key, "deployments");
+  assert.equal(got.word, "record proposed");
+  assert.equal(got.href, APP_URL);
+  assert.match(got.group, /translator-deployments/);
+  assert.match(got.note, /what is proposed, not what is deployed/);
+  assert.match(got.note, /No chart for it is known in translator-devops/);
+  // Its word is already the record's, so there is no second line to draw.
+  assert.equal(got.second, null);
+  // After the charts that are known, ahead of the rows with nothing to find.
+  const rank = (key) => helm.status({ helm_status: key }).rank;
+  assert.ok(got.rank > rank("recorded") && got.rank < rank("not-devops-hosted"));
+});
+
+test("the record state comes from the row's apps, never from the payload's status", () => {
+  // `deployments` is the page's word. A payload that says it with no app
+  // behind it is a value this page does not know.
+  assert.equal(helm.status({ helm_status: "deployments" }).key, "none-in-devops");
+  // And a row with somewhere else to be keeps its own state beside a record.
+  for (const [status, key] of [["not-devops-hosted", "not-devops-hosted"],
+    ["none-expected", "none-expected"], [null, "withheld"]]) {
+    const got = helm.status({ helm_status: status, hosted_at: "Scripps",
+      deployment_apps: ["gandalf"], deployment_records: [RECORD] });
+    assert.equal(got.key, key);
+    assert.equal(got.second.word, "record proposed");
+  }
+});
+
+test("an app the last sync could not read is said to be unread, not vouched for", () => {
+  const none = helm.record({ deployment_apps: ["typo"], deployment_records: [] });
+  assert.match(none.note, /the last sync could not read it/);
+  assert.equal(none.href, "");
+  assert.deepEqual(none.unread, ["typo"]);
+  // One read and one not: the record's note stands, and the other is named.
+  const some = helm.record({ deployment_apps: ["gandalf", "typo"], deployment_records: [RECORD] });
+  assert.match(some.note, /what is proposed/);
+  assert.match(some.unreadNote, /could not read typo/);
+  assert.equal(helm.record({ deployment_apps: ["gandalf"], deployment_records: [RECORD] }).unreadNote, "");
+});
+
+test("a withheld record reads as no record", () => {
+  // privacy.apply empties deployment_apps along with the records.
+  const got = helm.status({ helm_status: "recorded", chart_names: ["gandalf"],
+    deployment_apps: [], deployment_records: [], deployment_pins: [], config_home: null });
+  assert.equal(got.record, null);
+});
+
+test("a pin that is not there says why", () => {
+  assert.equal(helm.pinProblem("missing"), "not pinned");
+  assert.equal(helm.pinProblem("not-text"), "a number, not text");
+  assert.equal(helm.pinProblem("bad-path"), "tag path not understood");
+  assert.equal(helm.pinProblem("something-new"), "not pinned");
+});
