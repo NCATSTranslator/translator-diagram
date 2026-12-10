@@ -188,7 +188,8 @@ it. What is left, roughly in the order it becomes useful:
 2. **Compare the pins with what is running**
    ([#133](https://github.com/NCATSTranslator/translator-diagram/issues/133)).
    A level's pinned image tag beside the version that level's deployment
-   reports is the check that the new repository describes the clusters as they are, which is what ITRB
+   reports is the check that the new repository describes the clusters as
+   they are, which is what ITRB
    has to be convinced of. The values files also hold each level's ingress
    host, which the git-crypt-encrypted files in translator-devops never
    gave us; `level_pins` deliberately does not read it today, and reading
@@ -200,7 +201,8 @@ it. What is left, roughly in the order it becomes useful:
 4. **Read the chart itself**
    ([#131](https://github.com/NCATSTranslator/translator-diagram/issues/131)).
    A moved component's chart is an OCI artifact in its own repository's
-   registry, so the chart description and dependencies the Helm section shows for a translator-devops chart have
+   registry, so the chart description and dependencies the Helm section
+   shows for a translator-devops chart have
    no source yet. Pulling `Chart.yaml` out of the registry at the pinned
    version needs an anonymous token, a manifest and a layer, and `app.yaml`
    does not say where the chart's source is.
