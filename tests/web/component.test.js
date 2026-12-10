@@ -332,6 +332,31 @@ test("the Recorded section counts, marks and links", (t) => {
 });
 
 
+test("the Helm tab shows each chart's versions from their own field, or says they were withheld", (t) => {
+  const saved = VIEW_TD.DATA;
+  t.after(() => { VIEW_TD.DATA = saved; });
+  const chart = (name) => ({ chart: name, dependencies: [
+    { name: "redis", repository: "https://charts.bitnami.com/bitnami" },
+    { name: "redis", repository: "https://charts.bitnami.com/bitnami" }] });
+  const row = { id: "svc", helm_status: "recorded", helm_charts: [chart("one"), chart("two")] };
+
+  VIEW_TD.boot({ rows: [], environments: ["ci"], redacted: { fields: [] } });
+  const full = panelHelm({ ...row, helm_chart_versions: [
+    { chart_version: "0.1.0", app_version: "1.16.0", dependencies: ["27.0.15", "17.9.3"] },
+    { chart_version: "0.2.0", app_version: "2.5.1", dependencies: [] }] });
+  // Each block gets its own entry, and each subchart its own version, by position.
+  assert.match(full, /0\.1\.0[\s\S]*1\.16\.0[\s\S]*27\.0\.15[\s\S]*17\.9\.3[\s\S]*0\.2\.0[\s\S]*2\.5\.1/);
+  assert.doesNotMatch(full, /withheld/);
+
+  VIEW_TD.boot({ rows: [], environments: ["ci"],
+    redacted: { fields: ["helm_images", "helm_chart_versions"] } });
+  const published = panelHelm({ ...row, helm_chart_versions: [] });
+  assert.doesNotMatch(published, /1\.16\.0|27\.0\.15/);
+  // Said in place of each number, so an absent version does not read as none.
+  assert.equal((published.match(/<span class="cv-note">withheld<\/span>/g) || []).length, 8);
+  assert.match(published, /Chart, app and subchart versions and container image tags are withheld/);
+});
+
 test("the Helm tab without a chart says why in the column's words, and claims no chart", (t) => {
   const saved = VIEW_TD.DATA;
   t.after(() => { VIEW_TD.DATA = saved; });

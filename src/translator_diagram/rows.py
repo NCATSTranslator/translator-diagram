@@ -24,6 +24,7 @@ from .flow import flow_depths, isolated
 from .payload_details import (
     catalog_detail,
     helm_detail,
+    helm_versions,
     releases_detail,
     repo_meta_detail,
     same_version,
@@ -252,8 +253,14 @@ def otel_presence(
 
 def _helm_blocks(
     component: ComponentFile, charts: list[str], synced: SyncedData
-) -> list[dict[str, Any]]:
-    """One block per chart the component records, each dated by its last commit.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One block per chart the component records, each dated by its last
+    commit, and its version numbers in a second list of the same length.
+
+    Two lists, built in one loop so that the nth entry of each is the same
+    chart: the page pairs them by position. The versions are apart because
+    `config/privacy.yaml` withholds them and keeps the block (`payload_details`
+    says why).
 
     `last_changed` is on the chart rather than on the row because it is a fact
     about the chart: when the directory in translator-devops last changed. It
@@ -261,7 +268,7 @@ def _helm_blocks(
     rolled out carries a date anyway — so it travels with the block that is
     already labelled "what should be running" and never joins `last_updated`.
     """
-    blocks = []
+    blocks, versions = [], []
     for chart in charts:
         meta = synced.chart_meta(chart)
         detail = helm_detail(
@@ -270,11 +277,13 @@ def _helm_blocks(
             meta["values"] or {},
             _chart_repository(component, chart, len(charts)),
         )
-        if detail is None:
+        numbers = helm_versions(chart, meta["chart"] or {})
+        if detail is None or numbers is None:
             continue
         detail["last_changed"] = synced.chart_commit(chart)
         blocks.append(detail)
-    return blocks
+        versions.append(numbers)
+    return blocks, versions
 
 
 def _chart_repository(
@@ -409,6 +418,7 @@ def build_rows(
         record, candidates = _attach_record(component, synced)
         charts = component.helm_charts
         helm = _helm_facts(synced, charts)
+        helm_blocks, helm_chart_versions = _helm_blocks(component, charts, synced)
         cells = _cells_for(component, record, helm, synced)
         source_repo = github_repo(component.repository("source"))
         releases = synced.releases(source_repo)
@@ -498,7 +508,12 @@ def build_rows(
                 # `smartapi_record_for` — and listing them is what lets a
                 # reader settle it instead of the build guessing.
                 "smartapi_candidates": candidates,
-                "helm_charts": _helm_blocks(component, charts, synced),
+                "helm_charts": helm_blocks,
+                # Each chart's version, appVersion and subchart versions, in
+                # the order of `helm_charts`. A field of its own so that
+                # config/privacy.yaml can withhold the numbers and keep the
+                # block: `payload_details` says why.
+                "helm_chart_versions": helm_chart_versions,
                 "helm_status": helm_status(component, charts),
                 "releases_detail": detail,
                 # The source repository's own description, branch and activity.

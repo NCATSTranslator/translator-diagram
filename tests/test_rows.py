@@ -501,7 +501,10 @@ class TestTheMetadataBlock:
         component.repositories = [{"url": "https://github.com/a/b", "role": "source"}]
         row = build_rows([component], synced)[0]
         assert [c["chart"] for c in row["helm_charts"]] == ["my-chart"]
-        assert row["helm_charts"][0]["app_version"] == "1.16.0"
+        assert "app_version" not in row["helm_charts"][0]
+        assert row["helm_chart_versions"] == [
+            {"chart_version": "0.5.2", "app_version": "1.16.0", "dependencies": []}
+        ]
         assert [s["name"] for s in row["helm_charts"][0]["services"]] == ["my-chart"]
         assert [r["tag"] for r in row["releases_detail"]] == ["v2.0.0"]
         assert row["releases_detail"][0]["body_excerpt"] == "Notes here"

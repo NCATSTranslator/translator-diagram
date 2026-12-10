@@ -23,6 +23,15 @@ its presence alone, as the mark of a workload, and volumes are not read at all;
 the same test holds every service to its name. Anyone who needs the numbers
 has the "Chart source" link to values.yaml.
 
+**Version numbers travel apart from the block.** The chart's version, its
+`appVersion` and each subchart's version are the same kind of fact as an image
+tag: a number to match against a CVE feed. Bitnami's `redis` 17.9.3 maps
+closely onto the Redis release it ships. So `helm_versions` shapes them into a
+row field of their own, `helm_chart_versions`, which `config/privacy.yaml`
+withholds from the published page and `--include-private` keeps, and
+`helm_detail` carries none of them. A separate field rather than keys inside
+this block because the policy can only empty a whole row field.
+
 Dict in, dict out, no I/O and no package imports, for the same reason
 `privacy.py` is a leaf: the shaping is where the mistakes are, and it should be
 testable without a network, a checkout, or a rendered page.
@@ -300,15 +309,8 @@ def helm_detail(
 ) -> dict[str, Any] | None:
     """What a chart says should run: its services and hostnames.
 
-    `chart_version` and `app_version` are kept apart and the second is never
-    called "version". A chart version numbers the packaging; `appVersion`
-    numbers the application the packaging *intends* to deploy, which is a claim
-    about what should be running and not evidence about what is. The dashboard
-    exists to keep those apart, so this block does too.
-
-    Both are strings or nothing, as the overview cell reads `appVersion`
-    (`cells._helm_facts`): YAML reads an unquoted `1.10` as the float 1.1, so
-    `str` of it would show a release that was never made.
+    No version numbers: those are `helm_versions`, for the reason in the module
+    docstring.
 
     Returns None for a falsy chart: with no chart there is nothing to describe,
     and an empty block would render as a panel saying nothing.
@@ -321,13 +323,49 @@ def helm_detail(
     services, hosts = _read_values(values, name)
     return {
         "chart": name,
-        "chart_version": text(meta.get("version")),
-        "app_version": text(meta.get("appVersion")),
         "description": text(meta.get("description")),
-        "dependencies": _dependencies(meta.get("dependencies")),
+        "dependencies": [
+            {"name": text(entry.get("name")), "repository": text(entry.get("repository"))}
+            for entry in items(meta.get("dependencies"))
+        ],
         "services": services,
         "ingress_hosts": hosts,
         "source_url": text(source_url),
+    }
+
+
+def helm_versions(chart: Any, chart_yaml: Any) -> dict[str, Any] | None:
+    """Every version number a chart's `Chart.yaml` gives, apart from its block.
+
+    Numbers only, not even the chart's name: the entry is paired with its
+    `helm_detail` block by position (`rows._helm_blocks` builds both lists in
+    one loop), and a name here would be a second copy for the policy to chase.
+    `dependencies` is in the same order as `helm_detail`'s, for the same
+    reason: matching on the name would not do, as a chart may depend on one
+    subchart several times under aliases (redis-r3-external lists `redis`
+    seven times).
+
+    `chart_version` and `app_version` are kept apart and the second is never
+    called "version". A chart version numbers the packaging; `appVersion`
+    numbers the application the packaging *intends* to deploy, which is a claim
+    about what should be running and not evidence about what is. The dashboard
+    exists to keep those apart, so this does too.
+
+    All strings or nothing, as the overview cell reads `appVersion`
+    (`cells._helm_facts`): YAML reads an unquoted `1.10` as the float 1.1, so
+    `str` of it would show a release that was never made.
+
+    None for a falsy chart, as `helm_detail` is, so the two lists stay aligned.
+    """
+    if not chart:
+        return None
+    meta = mapping(chart_yaml)
+    return {
+        "chart_version": text(meta.get("version")),
+        "app_version": text(meta.get("appVersion")),
+        "dependencies": [
+            text(entry.get("version")) for entry in items(meta.get("dependencies"))
+        ],
     }
 
 
@@ -400,23 +438,6 @@ def _ingress_hosts(block: dict[str, Any]) -> list[str]:
             if host and not _is_placeholder(host):
                 found.append(host)
     return found
-
-
-def _dependencies(value: Any) -> list[dict[str, str | None]]:
-    """Subcharts, with the chart repository each comes from.
-
-    This `repository` is the one in the module's rule that is allowed: it names
-    a Helm repository — https://charts.bitnami.com/bitnami — which says where
-    the packaging was downloaded from, not which container image runs.
-    """
-    return [
-        {
-            "name": text(entry.get("name")),
-            "version": text(entry.get("version")),
-            "repository": text(entry.get("repository")),
-        }
-        for entry in items(value)
-    ]
 
 
 def _is_placeholder(value: Any) -> bool:

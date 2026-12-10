@@ -541,13 +541,22 @@
 
   /* --- Helm tab ------------------------------------------------------------ */
 
-  function chartBlock(chart) {
+  /* `versions` is the chart's entry in the row's `helm_chart_versions`, or
+     null where the published build withheld them, which is then said in
+     place of each number rather than shown as a dash: a dash would read as
+     "the chart gives none". */
+  function chartBlock(chart, versions) {
+    const withheld = versions ? "" : note("withheld");
+    const number = (value) => (versions ? (value ? mono(value) : "") : withheld);
+    const depVersions = versions ? list(versions.dependencies) : [];
     const services = list(chart.services).map((service) => [
       service.name ? mono(service.name) : "",
     ]);
-    const deps = list(chart.dependencies).map((dep) => [
+    // Paired by position, not name: a chart may list one subchart several
+    // times under aliases (payload_details.helm_versions).
+    const deps = list(chart.dependencies).map((dep, i) => [
       dep.name ? mono(dep.name) : "",
-      val(dep.version),
+      versions ? val(depVersions[i]) : withheld,
       dep.repository ? clip(dep.repository) : "",
     ]);
     const hosts = list(chart.ingress_hosts);
@@ -555,8 +564,8 @@
 
     return heading(chart.chart || "chart") + dl([
       drow("Chart", chart.chart ? mono(chart.chart) : "", true),
-      drow("Chart version", chart.chart_version ? mono(chart.chart_version) : "", true),
-      drow("app version, from the chart", chart.app_version ? mono(chart.app_version) : "", true),
+      drow("Chart version", number(versions && versions.chart_version), true),
+      drow("app version, from the chart", number(versions && versions.app_version), true),
       drow("Description", val(chart.description)),
       // Labelled every time it is drawn. A commit that touched a chart says
       // someone meant to change what runs; it does not say a cluster took it.
@@ -588,13 +597,20 @@
 
     const parts = [caption(
       "From the chart in translator-devops: what should be deployed, not what is running.")];
-    for (const chart of charts) parts.push(chartBlock(chart));
+    // One entry per block, in the same order, in every build that keeps
+    // them (rows._helm_blocks); an empty list beside charts means withheld.
+    const versions = list(row.helm_chart_versions);
+    charts.forEach((chart, i) => parts.push(chartBlock(chart, versions.length ? versions[i] || {} : null)));
 
-    // The public build withholds image tags; the page has to say so, or the
-    // absence reads as "this chart pins nothing".
+    // The public build withholds version numbers and image tags; the page has
+    // to say so, or the absence reads as "this chart pins nothing".
     const withheld = list((data().redacted || {}).fields);
-    if (withheld.indexOf("helm_images") >= 0) {
-      parts.push(caption("Container image tags are withheld from the published page."));
+    const said = [];
+    if (!versions.length) said.push("Chart, app and subchart versions");
+    if (withheld.indexOf("helm_images") >= 0) said.push("container image tags");
+    if (said.length) {
+      const what = said.join(" and ");
+      parts.push(caption(`${what.charAt(0).toUpperCase()}${what.slice(1)} are withheld from the published page.`));
     }
     return sections(parts);
   }
