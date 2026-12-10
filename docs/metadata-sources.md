@@ -17,7 +17,7 @@ This is the research behind
 | GitHub | every component | Source, README, releases, issue tracker | **Yes**, but six orgs |
 | `/status` | some components | Software version, data release, liveness | Partly — no shared schema |
 | OpenTelemetry | 41 service names | Runtime service identity, and the real call graph | **Yes**, with attribution work |
-| Helm charts | 8 of our 26 | Image, resources, storage, data downloads | Partly — see below |
+| Helm charts | 11 of our 29, on 2026-12-10 | Image, resources, storage, data downloads | Partly — see below |
 | infores catalog | 496 resources | Stable CURIE, knowledge level, consumers | As a cross-reference only |
 | Technical Documentation | ~15 components | Prose architecture pages | Sparse and stale |
 | Translator-All wiki | hundreds of pages | Prose, links | Not machine-readable |
@@ -418,22 +418,37 @@ confirm them, and a maintainer has confirmed them instead.
 
 The public charts are in
 [`helxplatform/translator-devops`](https://github.com/helxplatform/translator-devops/tree/develop/helm)
-— 50 directories under `helm/` on `develop` as of 2026-09-02, one of which
-(`redirects`) is raw Ingress manifests with no `Chart.yaml` at all.
+— 51 directories under `helm/` on `develop` as of 2026-12-10, one of which
+(`redirects`) is raw Ingress manifests with no `Chart.yaml` at all. The
+counts in this section were all taken that day, and the commands that
+retake them are beside them.
 
 ```bash
 gh api "repos/helxplatform/translator-devops/contents/helm?ref=develop" \
   --jq '.[] | select(.type=="dir") | .name'
 ```
 
-**Coverage is the first problem.** Six of those charts are recorded by the 26
-components here — `answer-appraiser`, `gandalf`, `jaeger`, `name-lookup`,
-`shepherd`, `test-harness` — and they cover eight components, because all
-three `shepherd-*` components share one chart. The rest are deployed from
-charts that are private, elsewhere, or not Helm at all. Two components are
-confirmed to have no chart at all rather than an unfound one:
+**Coverage is the first problem.** Of the 29 components here, 11 record a
+chart, and they record 14 charts between them: `nodenorm-redis` and
+`cam-pipeline` are three charts each, `jaeger` is two, and all three
+`shepherd-*` components share one. The rest are deployed from charts that
+are private, elsewhere, or not Helm at all. Two components are confirmed to
+have no chart at all rather than an unfound one:
 `translator-component-toolkit` and `translator-sdk` carry
 `helm_chart: null`.
+
+```bash
+uv run python -c "
+from pathlib import Path
+from translator_diagram.components import load_components
+cs = load_components(Path('catalog/components'))
+print(len(cs), 'components;', sum(bool(c.helm_charts) for c in cs), 'record a chart;',
+      len({n for c in cs for n in c.helm_charts}), 'charts between them')"
+```
+
+`uv run sync-components` ends with the other half, the directory count
+beside the charts recorded: `Helm charts in translator-devops: 51; claimed
+by component files: 14`.
 
 **`Chart.yaml` is empty boilerplate.** Across the charts checked, `home`,
 `sources`, `maintainers` and `keywords` are universally absent, and
@@ -503,13 +518,15 @@ matches, ordered by how much each claims:
 
 The last two only ever fire for charts a component already claims, because
 `values.yaml` and `ncats-images-meta.yaml` are fetched for those alone —
-`Chart.yaml` is fetched for all fifty. That is the cache staying proportional
+`Chart.yaml` is fetched for every chart. That is the cache staying proportional
 to what the page can show, and it means the two evidence-based rules currently
 confirm recorded matches rather than finding new ones.
 
-Run over today's cache: **7 charts of 50 attributed, 43 not** — tracked in
-[#41](https://github.com/NCATSTranslator/translator-diagram/issues/41). Six are
-recorded; the seventh is `aragorn`, matched to `shepherd-aragorn` because
+Run over the cache of 2026-12-10: **15 charts of 51 attributed, 36 not** —
+tracked in
+[#41](https://github.com/NCATSTranslator/translator-diagram/issues/41).
+Fourteen are recorded; the fifteenth is `aragorn`, matched to
+`shepherd-aragorn` because
 that component records the OpenTelemetry service `aragorn`. **That one is a
 name collision, not a finding**: the chart deploys the standalone ARAGORN
 stack, not the Shepherd worker, and nothing in it names the component. It is
@@ -517,10 +534,20 @@ the rule that finds `gandalf` for `dogpark-tier-0`, where the chart also
 carries `provenanceTag: infores:dogpark-tier0`; without a second piece of
 evidence a name match is worth reporting and not worth recording.
 
-The 43 remaining are named in the sync summary and land in the payload as
-`unclaimed_charts`; eight of them deploy services we can identify, and whether
+The 36 remaining land in the payload as `unclaimed_charts`, which is where
+to recount them after a build:
+
+```bash
+uv run build-dashboard
+jq '.unclaimed_charts | length' data/dashboard/overview.json
+```
+
+`catalog/unknown.yaml` records what has been decided about each, and the
+sync summary names only the ones it has no decision for. Seven are marked
+`needs-decision` there: they deploy services we can identify, and whether
 those are components is
-[#52](https://github.com/NCATSTranslator/translator-diagram/issues/52). They are never written into a component file: those and
+[#52](https://github.com/NCATSTranslator/translator-diagram/issues/52).
+None is ever written into a component file by the matcher: those and
 `unknown.yaml` are hand-edited and test-enforced, and the matcher's job is to
 say what needs deciding, not to decide it.
 

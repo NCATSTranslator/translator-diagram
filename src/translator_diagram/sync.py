@@ -366,7 +366,7 @@ def _plan_index_chart_fetches(
 
     Chart.yaml is the cheap half of a chart — a name, a version, an appVersion,
     a description — and it is raw, not API-budgeted, so it is worth having for
-    all fifty charts including the forty-odd no component claims: that list is
+    every chart, including the majority no component claims: that list is
     the answer to "what else is deployed from translator-devops". `values.yaml`
     and `ncats-images-meta.yaml` stay in `_plan_chart_fetches`, claimed charts
     only, so the cache stays proportional to what the page can show.

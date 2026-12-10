@@ -152,9 +152,10 @@ one artifact every deployed component must have, and its `values.yaml` already
 carries resource requests, storage sizes and data-download URLs that exist
 nowhere else.
 
-The argument against is coverage. Only eight of the 26 components here have a
-chart in the public `translator-devops` repository (six charts, since the
-three shepherds share one), while SmartAPI and GitHub already cover most of
+The argument against is coverage. Only about a third of the components here
+record a chart in the public `translator-devops` repository
+([the count](docs/metadata-sources.md#helm-charts)), while SmartAPI and
+GitHub already cover most of
 them. This is a proposal to make to ITRB and the teams, not something this
 repository can do alone.
 
@@ -193,9 +194,10 @@ known`. It is not needed until that happens.
 
 ## Attribute the Helm charts
 
-[#41](https://github.com/NCATSTranslator/translator-diagram/issues/41) and [#52](https://github.com/NCATSTranslator/translator-diagram/issues/52). Of the 50 charts in `translator-devops`, 43
+[#41](https://github.com/NCATSTranslator/translator-diagram/issues/41) and [#52](https://github.com/NCATSTranslator/translator-diagram/issues/52). Most of the charts in `translator-devops`
 match no component, and the one match the rules find on their own (`aragorn`
-→ `shepherd-aragorn`) is a name collision rather than a finding. See
+→ `shepherd-aragorn`) is a name collision rather than a finding. The counts
+are in
 [`metadata-sources.md`](docs/metadata-sources.md#matching-a-chart-to-a-component).
 And #52 asks which of the identifiable ones are Translator components at all.
 
